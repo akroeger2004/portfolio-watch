@@ -5,3 +5,4 @@ _site/
 state/
 site/data/
 *.pyc
+_test/
