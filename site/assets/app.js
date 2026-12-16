@@ -172,6 +172,7 @@ const PW = (() => {
     document.body.append(foot);
     optional('status.json').then((st) => {
       if (!st) return;
+      watchForNewData(st.built);
       const built = new Date(st.built);
       const stale = (Date.now() - built.getTime()) / 36e5 > 30;
       foot.append(el('div', null,
@@ -180,6 +181,26 @@ const PW = (() => {
         el('br'),
         'Data: Nasdaq, Yahoo Finance, CNN, FRED, BLS, the Federal Reserve, State Street. Charts on stock pages by TradingView. For information only, not investment advice.'));
     });
+  }
+
+  /* The data is rebuilt once each weekday after the close. A tab left open checks every 10 minutes,
+     and whenever you come back to it, and offers to reload once a newer build is published. */
+  function watchForNewData(loadedBuilt) {
+    const check = async () => {
+      if (document.querySelector('.update-bar')) return;
+      try {
+        const r = await fetch('data/status.json', { cache: 'no-store' });
+        if (!r.ok) return;
+        const s = await r.json();
+        if (s.built && s.built > loadedBuilt) {
+          document.body.append(el('div', { class: 'update-bar', role: 'status' },
+            `New data from the ${fmt.dateLong(s.asof)} close is ready.`,
+            el('button', { class: 'btn small primary', type: 'button', onclick: () => location.reload() }, 'Refresh')));
+        }
+      } catch (e) { /* offline: try again later */ }
+    };
+    setInterval(check, 10 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   }
 
   function openSettings() {
