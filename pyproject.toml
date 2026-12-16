@@ -1,0 +1,13 @@
+[project]
+name = "portfolio-watch"
+version = "0.1.0"
+description = "Nightly market data for a personal Finviz-style portfolio site"
+requires-python = ">=3.11"
+dependencies = ["curl_cffi>=0.7", "openpyxl>=3.1"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
