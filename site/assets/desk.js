@@ -12,7 +12,7 @@
 
   // ---------- boot sequence while the data loads ----------
   const bootLines = el('div', { class: 'boot-lines' });
-  const boot = el('div', { class: 'desk-boot' }, el('div', null, el('div', { class: 'boot-h', text: 'PORTFOLIO WATCH · DESK' }),
+  const boot = el('div', { class: 'desk-boot' }, el('div', null, el('div', { class: 'boot-h', text: 'MARKET MANAGER' }),
     el('div', { class: 'boot-by', text: 'built by ' + PW.AUTHOR.name }), bootLines));
   document.body.append(boot);
   const say = (t) => bootLines.append(el('div', { text: '› ' + t }));
@@ -88,18 +88,18 @@
     else if (mins >= close && mins < 1200) { state = 'after'; label = 'AFTER HOURS'; }
     return { state, label, time: `${String(hh).padStart(2, '0')}:${p.minute}:${p.second}`, wd: p.weekday.toUpperCase() };
   }
-  const modeBtns = { brief: el('button', { type: 'button', onclick: () => setMode('brief'), text: 'BRIEF' }), term: el('button', { type: 'button', onclick: () => setMode('term'), text: 'TERMINAL' }) };
+  const modeBtns = { brief: el('button', { type: 'button', onclick: () => setMode('brief'), text: 'BRIEF' }), term: el('button', { type: 'button', onclick: () => setMode('term'), text: 'DESK' }) };
   const pillBg = el('span', { class: 'pill-bg' });
   const clock = el('span', { class: 'dk-clock' });
   const asof = el('span', { class: 'dk-asof' });
   const fgName = fg ? `${fg.rating} · ${Math.round(fg.score)}` : 'mood n/a';
   document.body.append(el('header', { class: 'desk-top' },
-    el('a', { class: 'dk-brand', href: 'index.html', title: 'Portfolio Watch home' }, PW.logo(), el('span', { text: 'PORTFOLIO WATCH' })),
+    el('a', { class: 'dk-brand', href: 'index.html', title: 'Market Manager home' }, PW.logo(), el('span', { text: 'MARKET MANAGER' })),
     clock, asof,
     el('div', { class: 'dk-mode', role: 'group', 'aria-label': 'View' }, pillBg, modeBtns.brief, modeBtns.term),
     el('div', { class: 'dk-right' },
       el('a', { class: 'dk-mood dk-hide-sm', href: 'market.html#fear-greed', title: 'CNN Fear & Greed Index' }, el('i'), el('span', { text: fgName.toUpperCase() })),
-      el('button', { class: 'dk-btn', type: 'button', 'aria-haspopup': 'true', title: 'Every page', onclick: (e) => togglePages(e.currentTarget) }, el('span', { class: 'dk-hide-sm', text: 'PAGES ▾' }), el('span', { class: 'dk-show-sm', text: '☰' })),
+      el('button', { class: 'dk-btn', type: 'button', 'aria-haspopup': 'true', title: 'The detailed pages', onclick: (e) => { e.stopPropagation(); PW.exploreMenu(e.currentTarget); } }, el('span', { class: 'dk-hide-sm', text: 'EXPLORE ▾' }), el('span', { class: 'dk-show-sm', text: '☰' })),
       el('button', { class: 'dk-btn claude', type: 'button', onclick: () => PW.ask(), title: 'Copy this view and open Claude' }, PW.icon('claude', 13, '#fff'), el('span', { class: 'dk-hide-sm', text: 'ASK CLAUDE' })))));
   let pagesMenu = null;
   function togglePages(anchor) {  // the Desk is the home page, so it links to every other page
@@ -192,7 +192,7 @@
     playBtn, el('span', { class: 'st-progwrap' }, playProg));
   text.append(bar, rail, chWrap);
   story.append(text, stage);
-  story.prepend(el('h1', { class: 'sr-only', text: 'Portfolio Watch: the day in the market, told as a story' }));
+  story.prepend(el('h1', { class: 'sr-only', text: 'Market Manager: the day in the market, told as a story' }));
   document.body.append(story);
 
   const W = 900, H = 640, CX = W / 2, CY = 330;
@@ -806,7 +806,7 @@
     chap('next', 'What’s next', el('h2', null, 'Coming up: ', hl(ev[0] ? `${ev[0].t}${ev[0].k === 'div' ? ' dividend' : ''} on ${fmt.date(ev[0].d)}.` : 'a quiet calendar.')),
       el('p', null, ev.length ? `On the calendar: ${ev.slice(0, 6).map((e) => `${e.t}${e.k === 'div' ? ' dividend' : ''} (${fmt.date(e.d)})`).join(', ')}.` : 'No scheduled events in the next few weeks.'),
       swingP,
-      el('div', { class: 'ch-actions' }, el('button', { class: 'ch-cta', type: 'button', onclick: () => setMode('term'), text: 'OPEN THE TERMINAL  →' }),
+      el('div', { class: 'ch-actions' }, el('button', { class: 'ch-cta', type: 'button', onclick: () => setMode('term'), text: 'CONTINUE TO THE DESK  →' }),
         el('a', { class: 'ch-cta ghost', href: 'calendar.html', text: 'CALENDAR' }), el('a', { class: 'ch-cta ghost', href: 'map.html', text: 'MARKET MAP' })),
       el('p', { class: 'ch-credit' }, 'Built by ', el('a', { href: PW.AUTHOR.github, target: '_blank', rel: 'noopener noreferrer', text: PW.AUTHOR.name }),
         PW.AUTHOR.linkedin ? [' · ', el('a', { href: PW.AUTHOR.linkedin, target: '_blank', rel: 'noopener noreferrer', text: 'LinkedIn' })] : '', ' · ', el('a', { href: 'about.html', text: 'how it works' })));
@@ -955,6 +955,10 @@
         : el('span', { class: 'tb-hint', text: 'Click a sector in SECT to link the panels · SAVE <NAME> keeps a layout' }),
       el('span', { class: 'tb-sp' }), el('button', { type: 'button', class: 'chip add', onclick: (e) => toggleAddMenu(e.currentTarget), text: '+ ADD PANEL' }));
   }
+  const FULL = { MKT: 'market.html', NEWS: 'market.html', FG: 'market.html#fear-greed', HEAT: 'map.html', MOVE: 'screener.html#sig=gainers', SECT: 'market.html',
+    PORT: 'portfolio.html', CAL: 'calendar.html', WATCH: 'portfolio.html', INS: 'market.html', EARN: 'calendar.html', UVOL: 'screener.html#sig=unusual',
+    BRDT: 'market.html', RATE: 'market.html', ECO: 'market.html', INSD: 'insiders.html', ANR: 'screener.html', HILO: 'screener.html#sig=highs',
+    DVD: 'calendar.html', SIG: 'screener.html', CHK: 'portfolio.html', MIX: 'portfolio.html', WHAT: 'portfolio.html', DEP: 'portfolio.html' };
   function panelNode(o, i) {
     const P = PANELS[o.c];
     let made;
@@ -963,7 +967,8 @@
     const node = el('section', { class: 'pnl' + (maxed === o.c ? ' max' : ''), 'data-k': o.c, style: { viewTransitionName: 'pnl-' + o.c, animationDelay: `${i * 40}ms` } },
       el('div', { class: 'pnl-h', draggable: 'true', title: 'Drag to move' }, el('span', { class: 'code', text: o.c }), el('span', { class: 'ttl', text: P.t }),
         P.link && link.sec ? el('span', { class: 'ltag', text: '● ' + (SHORT[link.sec] || link.sec).toUpperCase() }) : null,
-        el('button', { type: 'button', class: 'ask', title: 'Ask Claude about this panel', onclick: () => DK.askWith(`On my Portfolio Watch Desk (data from the ${S.asof} ${S.intraday ? 'midday refresh' : 'close'}), the ${P.t} panel${P.link && link.sec ? ` (linked to ${link.sec})` : ''} shows:\n` +
+        FULL[o.c] ? el('a', { class: 'pnl-go', href: FULL[o.c], title: 'Open the full page' }, '↗') : null,
+        el('button', { type: 'button', class: 'ask', title: 'Ask Claude about this panel', onclick: () => DK.askWith(`On my Market Manager Desk (data from the ${S.asof} ${S.intraday ? 'midday refresh' : 'close'}), the ${P.t} panel${P.link && link.sec ? ` (linked to ${link.sec})` : ''} shows:\n` +
           [node.querySelector('.pnl-say'), node.querySelector('.pnl-b')].filter(Boolean).map((x) => x.innerText.trim()).join('\n').slice(0, 2400)) }, '✦'),
         el('button', { type: 'button', title: maxed === o.c ? 'Restore' : 'Expand', onclick: () => vt(() => { maxed = maxed === o.c ? null : o.c; renderTerm(); }) }, maxed === o.c ? '⤡' : '⤢'),
         el('button', { type: 'button', title: 'Close (+ ADD PANEL brings it back)', onclick: () => closePanel(o.c) }, '✕')),
@@ -1109,7 +1114,8 @@
       }
       case 'TOP': if (SIGWORDS[args[0]]) return DK.openSignal(SIGWORDS[args[0]]); break;
       case 'SIG': if (args[0]) return SIGWORDS[args[0]] ? DK.openSignal(SIGWORDS[args[0]]) : message('Signals: ' + Object.keys(SIGWORDS).join(', ')); break;
-      case 'TODAY': return go('today.html');
+      case 'TODAY': return setMode('brief');
+      case 'HOME': return go('index.html');
       case 'CALENDAR': return go('calendar.html');
       case 'INSIDERS': return go('insiders.html');
       case 'CLASSIC': case 'PORTFOLIO': return go('portfolio.html');
@@ -1199,14 +1205,14 @@
       if (m === 'term' && !term.children.length) { term.classList.add('intro'); renderTerm(); setTimeout(() => term.classList.remove('intro'), 1400); }
       if (m === 'term' && playing) stopPlay();
       if (m === 'brief') DK.close();
-      window.history.replaceState(null, '', '#' + m);
+      window.history.replaceState(null, '', m === 'term' ? 'desk.html' : 'brief.html');
       localStorage.setItem('pw.desk.mode', m);
     };
     if (mode && !instant && document.startViewTransition && !reduce) return document.startViewTransition(apply).updateCallbackDone;
     apply();
     return Promise.resolve();
   }
-  const start = (location.hash || '').slice(1) || localStorage.getItem('pw.desk.mode') || 'brief';
+  const start = location.hash === '#term' || location.hash === '#brief' ? location.hash.slice(1) : document.body.dataset.page || 'brief';
   setMode(start === 'term' ? 'term' : 'brief');
   addEventListener('hashchange', () => setMode(location.hash === '#term' ? 'term' : 'brief'));
   requestAnimationFrame(() => { const b2 = modeBtns[mode]; pillBg.style.left = b2.offsetLeft + 'px'; pillBg.style.width = b2.offsetWidth + 'px'; });
@@ -1254,7 +1260,7 @@
     if (next) lines.push(`Next: ${next.t}${next.k === 'div' ? ' dividend' : ''} on ${fmt.date(next.d)}.`);
     return noteCard('SINCE YOU WERE LAST HERE', `Since ${fmt.weekday(prev.asof)}, ${fmt.date(prev.asof)}`, lines);
   }
-  const note = !seen ? welcomeCard() : seen.asof && seen.asof < S.asof ? catchUpCard(seen) : null;
+  const note = seen && seen.asof && seen.asof < S.asof ? catchUpCard(seen) : null;  // the home page does the welcoming
   if (note) setTimeout(() => document.body.append(note), 900);
   localStorage.setItem(SEEN, JSON.stringify({ asof: S.asof, spx: g['^GSPC'] ? g['^GSPC'].price : null, fg: fg ? fg.score : null,
     px: v ? Object.fromEntries(v.rows.filter((r) => isNum(r.price)).map((r) => [r.s, r.price])) : {} }));

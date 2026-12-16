@@ -803,7 +803,7 @@ PW.boot('portfolio.html', async (main) => {
     const best = sp.slice().sort((a, b) => b.chg - a.chg)[0];
     const features = [
       ['portfolio', 'Portfolio analytics', 'Look-through exposure to every company inside your ETFs, risk against the S&P 500, rule-based checks, a deposit calculator and findings written in plain English.', '#', 'Try the sample', loadSample],
-      ['today', 'Today', `The day in one page: ${up} of ${sp.length} S&P 500 stocks rose${best ? `, led by ${best.t} (${fmt.signedPct(best.chg, 1)})` : ''}. Plus analyst changes, earnings and data status.`, 'today.html', 'Open Today'],
+      ['today', 'Brief', `The day as a story: ${up} of ${sp.length} S&P 500 stocks rose${best ? `, led by ${best.t} (${fmt.signedPct(best.chg, 1)})` : ''}. Plus analyst changes, earnings and data status.`, 'brief.html', 'Read the Brief'],
       ['screener', 'Screener', `${fmt.int(S.rows.length)} symbols, 60+ filters, a range on any number, 16 one-click signals, a chart grid and your own columns.`, 'screener.html', 'Open the screener'],
       ['map', 'Market map', `Finviz-style heatmaps you can zoom into by sector, color against the S&P 500 and size by market cap or dollar volume.`, 'map.html', 'Open the map'],
       ['market', 'Market', `Fear & Greed at ${fg ? fmt.num(fg.score, 0) + ' (' + fg.rating + ')' : '–'}, sector rotation, breadth (${highs} new highs, ${lows} new lows), yields, the economy and an earnings-season scoreboard.`, 'market.html', 'Open Market'],
@@ -830,7 +830,7 @@ PW.boot('portfolio.html', async (main) => {
     el('div', { class: 'row', style: { marginTop: '14px' } }, el('button', { class: 'btn primary', type: 'button', onclick: () => importer() }, 'Import CSV'),
       el('button', { class: 'btn', type: 'button', onclick: () => editor(PF.blank()) }, 'Type them in'),
       el('button', { class: 'btn ghost', type: 'button', onclick: loadSample }, 'Or try the sample portfolio'))));
-    PW.claude.page = () => `I am on the Portfolio Watch home page. S&P 500: ${up} of ${sp.length} stocks rose on ${S.asof}.` + (fg ? ` Fear & Greed ${fmt.num(fg.score, 0)} (${fg.rating}).` : '');
+    PW.claude.page = () => `I am on the Market Manager home page. S&P 500: ${up} of ${sp.length} stocks rose on ${S.asof}.` + (fg ? ` Fear & Greed ${fmt.num(fg.score, 0)} (${fg.rating}).` : '');
   }
 
   /* A made-up, diversified sample portfolio so visitors can see every feature. Bought a year ago. */
@@ -935,7 +935,7 @@ PW.boot('portfolio.html', async (main) => {
       el('button', { class: 'btn primary', onclick: async () => {
         const f = file.files[0];
         if (!f) return;
-        try { PF.restore(await f.text()); dlg.close(); location.reload(); } catch (e) { PW.toast('That file is not a Portfolio Watch backup.'); }
+        try { PF.restore(await f.text()); dlg.close(); location.reload(); } catch (e) { PW.toast('That file is not a Market Manager backup.'); }
       } }, 'Restore'),
     ]);
   }

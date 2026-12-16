@@ -1,4 +1,4 @@
-/* Portfolio Watch core: DOM helper, formatting, data loading, settings, page frame, tooltip,
+/* Market Manager core: DOM helper, formatting, data loading, settings, page frame, tooltip,
    charts and the "Ask Claude" button. Every page loads this first. */
 const PW = (() => {
   'use strict';
@@ -153,9 +153,30 @@ const PW = (() => {
 
   // ---------- frame ----------
   const PAGES = [
-    ['index.html', 'Desk'], ['portfolio.html', 'Portfolio'], ['today.html', 'Today'], ['screener.html', 'Screener'], ['map.html', 'Map'],
-    ['market.html', 'Market'], ['calendar.html', 'Calendar'], ['insiders.html', 'Insiders'], ['compare.html', 'Compare'], ['about.html', 'About'],
+    ['index.html', 'Home'], ['brief.html', 'Brief'], ['desk.html', 'Desk'], ['portfolio.html', 'Portfolio'], ['market.html', 'Market'], ['map.html', 'Map'],
+    ['screener.html', 'Screener'], ['compare.html', 'Compare'], ['calendar.html', 'Calendar'], ['insiders.html', 'Insiders'], ['about.html', 'About'],
   ];
+  // the path through the site: Home, then the Brief, then the Desk, then the detailed pages under Explore
+  const MAIN = [['index.html', 'Home'], ['brief.html', 'Brief'], ['desk.html', 'Desk']];
+  const EXPLORE = [
+    ['Markets', [['market.html', 'Market', 'Fear & Greed, breadth, rates, the economy'], ['map.html', 'Map', 'Heatmaps and the 60-day replay']]],
+    ['Research', [['screener.html', 'Screener', '8,800 stocks and ETFs, 60+ filters'], ['compare.html', 'Compare', 'Up to eight side by side']]],
+    ['Events', [['calendar.html', 'Calendar', 'Earnings, economy, dividends, IPOs'], ['insiders.html', 'Insiders', 'Executives’ buys and sales']]],
+    ['You', [['portfolio.html', 'Portfolio', 'Holdings, look-through, what-if, calculator']]],
+    ['Project', [['about.html', 'About', 'How it is built, and who built it']]],
+  ];
+  let exploreNode = null;
+  function exploreMenu(anchor) {
+    if (exploreNode) { exploreNode.remove(); exploreNode = null; return; }
+    const here = location.pathname.split('/').pop() || 'index.html';
+    exploreNode = el('div', { class: 'explore-menu', role: 'menu' }, EXPLORE.map(([g, list]) => el('div', { class: 'ex-group' }, el('div', { class: 'ex-h', text: g }),
+      list.map(([h, label, about]) => el('a', { href: h, role: 'menuitem', class: h === here ? 'on' : null }, el('strong', { text: label }), el('em', { text: about }))))));
+    const r = anchor.getBoundingClientRect();
+    exploreNode.style.top = r.bottom + 8 + 'px';
+    exploreNode.style.left = Math.max(8, Math.min(innerWidth - 560, r.left - 40)) + 'px';
+    document.body.append(exploreNode);
+    setTimeout(() => document.addEventListener('click', (e) => { if (exploreNode && !exploreNode.contains(e.target)) { exploreNode.remove(); exploreNode = null; } }, { once: true }), 0);
+  }
   // ---------- icons (simple line icons, 24px grid) ----------
   const ICONS = {
     logo: 'M4 17l5-6 4 3 7-9',
@@ -224,10 +245,13 @@ const PW = (() => {
     const mobile = el('nav', { class: 'mobile-nav', 'aria-label': 'Pages' }, PAGES.map(([href, label]) => el('a', { href, class: href === active ? 'on' : null, text: label })));
     const header = el('header', { class: 'topbar' },
       el('div', { class: 'topbar-in' },
-        el('a', { class: 'brand', href: 'index.html', 'aria-label': 'Portfolio Watch home' }, logo(),
-          el('span', null, el('span', { class: 'brand-name', text: 'Portfolio Watch' }), el('span', { class: 'brand-tag', text: 'Market intelligence, rebuilt every close' }))),
-        el('nav', { class: 'nav', 'aria-label': 'Pages' }, PAGES.map(([href, label]) =>
-          el('a', { href, class: href === active ? 'on' : null, 'aria-current': href === active ? 'page' : null, text: label }))),
+        el('a', { class: 'brand', href: 'index.html', 'aria-label': 'Market Manager home' }, logo(),
+          el('span', null, el('span', { class: 'brand-name', text: 'Market Manager' }), el('span', { class: 'brand-tag', text: 'Market intelligence, rebuilt every close' }))),
+        el('nav', { class: 'nav', 'aria-label': 'Main' }, MAIN.map(([href, label]) =>
+          el('a', { href, class: href === active ? 'on' : null, 'aria-current': href === active ? 'page' : null, text: label })),
+          el('button', { type: 'button', class: 'nav-x' + (EXPLORE.some(([, l]) => l.some(([h]) => h === active)) || !active ? ' on' : ''), 'aria-haspopup': 'true',
+            onclick: (e) => { e.stopPropagation(); exploreMenu(e.currentTarget); } },
+            'Explore', (() => { const cur = EXPLORE.flatMap(([, l]) => l).find(([h]) => h === active); return cur ? el('span', { class: 'nav-cur', text: ' · ' + cur[1] }) : null; })(), ' ▾')),
         el('div', { class: 'top-actions' },
           el('div', { class: 'search' }, quick, el('span', { class: 'kbd', text: '/' }), sug),
           el('button', { class: 'claude-btn', type: 'button', title: 'Copy your portfolio and this page, then open Claude', onclick: askClaude }, icon('claude', 16, '#fff'), el('span', { text: 'Ask Claude' })),
@@ -260,14 +284,14 @@ const PW = (() => {
     const pages = el('div', null, el('h4', { text: 'Pages' }), PAGES.map(([href, label]) => el('a', { href, text: label })));
     const status = el('div', null, el('h4', { text: 'Data' }), el('p', { text: 'Loading status…' }));
     foot.append(el('div', { class: 'footer-in' },
-      el('div', null, el('a', { class: 'brand', href: 'index.html' }, logo(), el('span', { class: 'brand-name', text: 'Portfolio Watch' })),
+      el('div', null, el('a', { class: 'brand', href: 'index.html' }, logo(), el('span', { class: 'brand-name', text: 'Market Manager' })),
         el('p', { text: 'A personal market terminal: a Python pipeline on GitHub Actions rebuilds the data after every US market close and publishes this site with GitHub Pages. Your holdings stay in your browser.' })),
       pages,
       el('div', null, el('h4', { text: 'Project' }),
         el('a', { href: 'about.html', text: 'How it works' }),
         el('a', { href: 'https://github.com/akroeger2004/portfolio-watch', target: '_blank', rel: 'noopener noreferrer', text: 'Source code on GitHub ↗' }),
         el('a', { href: 'https://github.com/akroeger2004/portfolio-watch/issues', target: '_blank', rel: 'noopener noreferrer', text: 'Daily market reports ↗' }),
-        el('a', { href: 'today.html#status', text: 'Data status' }),
+        el('a', { href: 'about.html#sources', text: 'Data status' }),
         el('a', { href: AUTHOR.github, target: '_blank', rel: 'noopener noreferrer', text: 'Built by ' + AUTHOR.name + ' ↗' }),
         AUTHOR.linkedin ? el('a', { href: AUTHOR.linkedin, target: '_blank', rel: 'noopener noreferrer', text: 'LinkedIn ↗' }) : null),
       status),
@@ -337,7 +361,7 @@ const PW = (() => {
   const claude = { page: null };
   function askClaude() {
     const parts = [
-      'I keep a personal investing dashboard called Portfolio Watch. Below is my portfolio and what I am looking at. ' +
+      'I keep a personal investing dashboard called Market Manager. Below is my portfolio and what I am looking at. ' +
       'Please explain things plainly and show your reasoning; I make my own decisions.',
     ];
     try { if (window.PF && PF.summaryText) parts.push(PF.summaryText()); } catch (e) { /* no holdings yet */ }
@@ -815,7 +839,7 @@ const PW = (() => {
   }
 
   return {
-    watch, star, picker, findings, columns, ask: askClaude, icon, logo, PAGES, openSettings, AUTHOR,
+    watch, star, picker, findings, columns, ask: askClaude, icon, logo, PAGES, EXPLORE, exploreMenu, openSettings, AUTHOR,
     onFrame: (fn) => frameHooks.push(fn), onRender: (fn) => renderHooks.push(fn),
     el, svg, append, fmt, cls, signed, isNum, todayISO, addDays, daysBetween,
     json, optional, screener, dates, hist, hists, settings, saveSettings, isDark, css,

@@ -1,4 +1,4 @@
-/* About: how Portfolio Watch is built, where the data comes from, how the numbers are calculated. */
+/* About: how Market Manager is built, where the data comes from, how the numbers are calculated. */
 PW.boot('about.html', async (main) => {
   const { el, fmt } = PW;
   const [st, S] = await Promise.all([PW.optional('status.json'), PW.screener().catch(() => null)]);
@@ -6,7 +6,7 @@ PW.boot('about.html', async (main) => {
   main.replaceChildren();
   const repo = 'https://github.com/akroeger2004/portfolio-watch';
   main.append(el('div', { class: 'page-head' }, el('div', null, el('div', { class: 'eyebrow', text: 'About the project' }),
-    el('h1', { text: 'How Portfolio Watch works' }),
+    el('h1', { text: 'How Market Manager works' }),
     el('div', { class: 'sub', text: 'A serverless market terminal: a scheduled Python pipeline, a static site, and portfolio math that runs in your browser.' })),
   el('div', { class: 'row' }, el('a', { class: 'btn primary', href: repo, target: '_blank', rel: 'noopener noreferrer' }, 'View the source on GitHub'),
     el('a', { class: 'btn', href: repo + '/issues', target: '_blank', rel: 'noopener noreferrer' }, 'Daily market reports'))));
@@ -72,7 +72,7 @@ PW.boot('about.html', async (main) => {
 
   // sources
   if (st && st.sources) {
-    main.append(el('div', { class: 'section-title' }, el('h2', { text: 'Data sources in the latest run' }), el('a', { href: 'today.html#status', text: 'Full status →' })),
+    main.append(el('div', { class: 'section-title', id: 'sources' }, el('h2', { text: 'Data sources in the latest run' }), el('a', { href: 'today.html#status', text: 'Full status →' })),
       el('section', { class: 'card' }, PW.table([
         { key: 'name', label: 'Step', fmt: (x) => x.name[0].toUpperCase() + x.name.slice(1) },
         { key: 'ok', label: 'Status', fmt: (x) => el('span', { class: x.ok ? 'src-ok' : 'src-bad', text: x.ok ? '✓ Working' : '✕ Failed' }) },
@@ -80,8 +80,8 @@ PW.boot('about.html', async (main) => {
         { key: 'seconds', label: 'Seconds', num: true, fmt: (x) => fmt.num(x.seconds, 1) },
       ], st.sources, { sort: 'seconds' })));
   }
-  main.append(el('p', { class: 'note', style: { marginTop: '18px' }, text: 'Portfolio Watch is a personal project for information only. It is not investment advice, and the data can be delayed or wrong.' }));
-  PW.claude.page = () => 'I am on the About page of Portfolio Watch, which explains how the site is built.';
+  main.append(el('p', { class: 'note', style: { marginTop: '18px' }, text: 'Market Manager is a personal project for information only. It is not investment advice, and the data can be delayed or wrong.' }));
+  PW.claude.page = () => 'I am on the About page of Market Manager, which explains how the site is built.';
 
   function tile(label, value, foot) {
     return el('div', { class: 'tile' }, el('div', { class: 'label', text: label }), el('div', { class: 'value', text: value }), el('div', { class: 'foot', text: foot }));

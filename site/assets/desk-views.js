@@ -113,7 +113,7 @@ window.DESK_VIEWS = function (DK) {
     const content = el('div', { class: 'sv-content' }, pad(el('p', { class: 'sv-say', text: 'Loading…' })));
     const tabBar = el('div', { class: 'sv-tabs', role: 'group', 'aria-label': 'Sections' });
     let hRef = null;
-    const askText = () => `I am looking at ${t} (${r.n}) on my Portfolio Watch Desk, with data from the ${S.asof} ${S.intraday ? 'midday refresh' : 'close'}. ` +
+    const askText = () => `I am looking at ${t} (${r.n}) on my Market Manager Desk, with data from the ${S.asof} ${S.intraday ? 'midday refresh' : 'close'}. ` +
       secStory(r, hRef, ex).join(' ') + ` Key numbers: price $${fmt.price(r.price)}, ${isEtf ? 'assets' : 'market value'} ${fmt.big(isEtf ? r.aum || r.mcap : r.mcap, true)}, P/E ${fmt.num(r.pe, 1)}, ` +
       `forward P/E ${fmt.num(r.fpe, 1)}, sales growth ${fmt.signedPct(r.revg, 1)}, net margin ${fmt.pct(r.npm, 1)}, YTD ${fmt.signedPct(r.pytd, 1)}, one year ${fmt.signedPct(r.py, 1)}, ` +
       `beta ${fmt.num(r.beta, 2)}, RSI ${fmt.num(r.rsi, 0)}, dividend yield ${fmt.pct(isEtf ? r.yld : r.divy, 2)}.`;

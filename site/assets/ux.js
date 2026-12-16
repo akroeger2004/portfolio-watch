@@ -1,4 +1,4 @@
-/* Portfolio Watch signature layer: the market-mood colors, flip-board numbers, hover previews on
+/* Market Manager signature layer: the market-mood colors, flip-board numbers, hover previews on
    every ticker link, and the Ctrl+K command bar. Loaded on every page after app.js and pf.js. */
 (() => {
   'use strict';
@@ -99,7 +99,7 @@
     ['value', 'Cheap and profitable'], ['growth', 'Fast growers'], ['dividend', 'Dividend payers'], ['earnings', 'Earnings this week']];
   const SECTORS = ['Technology', 'Healthcare', 'Financial Services', 'Consumer Cyclical', 'Communication Services', 'Industrials', 'Consumer Defensive', 'Energy', 'Utilities', 'Real Estate', 'Basic Materials'];
   const DESC = {
-    'index.html': 'The Desk: the day as a story, plus a terminal with a command line', 'portfolio.html': 'Holdings, look-through, what-if, calculator', 'today.html': 'The day in one page', 'screener.html': '8,800 stocks and ETFs, 60+ filters',
+    'index.html': 'The home page', 'brief.html': 'The day as a story', 'desk.html': 'The terminal: 24 panels and a command line', 'portfolio.html': 'Holdings, look-through, what-if, calculator', 'today.html': 'The day in one page', 'screener.html': '8,800 stocks and ETFs, 60+ filters',
     'map.html': 'Heatmaps and the 60-day time-lapse', 'market.html': 'Fear & Greed, breadth, rates, economy', 'calendar.html': 'Earnings, economy, dividends, IPOs',
     'insiders.html': 'Insider buys and sales', 'compare.html': 'Up to eight side by side', 'about.html': 'How it is built',
   };

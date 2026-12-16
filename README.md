@@ -1,10 +1,10 @@
-# Portfolio Watch
+# Market Manager
 
 [![tests](https://github.com/akroeger2004/portfolio-watch/actions/workflows/tests.yml/badge.svg)](https://github.com/akroeger2004/portfolio-watch/actions/workflows/tests.yml)
 [![nightly](https://github.com/akroeger2004/portfolio-watch/actions/workflows/nightly.yml/badge.svg)](https://github.com/akroeger2004/portfolio-watch/actions/workflows/nightly.yml)
 
 **A personal market terminal built around one portfolio. Live at https://akroeger2004.github.io/portfolio-watch/**
-(choose *Try a sample portfolio* to see every feature with made-up holdings).
+(on the Portfolio page, choose *Try a sample portfolio* to see every feature with made-up holdings).
 
 ![The Desk telling the day as a story](docs/desk.gif)
 
@@ -19,7 +19,8 @@ leave the browser.
 
 **Highlights**
 
-- **The Desk (the home page):** a full-screen, dark view of the day with two modes. *Brief* tells the session as
+- **Home, Brief, Desk, Explore:** one path through the site. The home page opens on the name, the Brief tells the day, the Desk digs in, and Explore holds the detailed pages.
+- **The Brief and the Desk:** a full-screen, dark view of the day with two modes. *Brief* tells the session as
   eleven scrolling chapters while the 503 S&P 500 companies move as dots between a price line, a
   crowd of daily moves, a breadth waffle, sector columns, the biggest movers (with the headline
   behind each), an earnings-season scatter, a morphing yield curve, the Fear & Greed gauge, a cluster
@@ -52,9 +53,9 @@ leave the browser.
 
 | Page | What it shows |
 |---|---|
-| **Desk** (`index.html`, the home page) | The day in one full-screen view, with a welcome on the first visit and a catch-up ("since you were last here") after each new close. *Brief*: eleven chapters (the day, the crowd, under the surface, the sectors, the standouts and why they moved, earnings, rates and the economy, the mood, your money, since you started, what's next) with one chart that changes shape as you scroll; switch it to the week, month or year, replay the last 60 sessions, or press Play. *Terminal*: 24 panels (markets, headlines, Fear & Greed, heatmap, movers, sectors, portfolio, checks, sector mix against the S&P 500, what-if sliders, a deposit planner, calendar, watchlist, readings, earnings, unusual volume, breadth, rates and the curve, economy, insider trades, analyst changes, highs and lows, dividends, signals), each with an Ask Claude button, in saved layouts, linked by sector, run from a command line (type `HELP`). Press B or T to switch, / to type a command, ← → to step through the story. |
+| **Home** (`index.html`) | The opening: the S&P 500's last six months draw across the screen and reveal the name, then today's numbers and the three ways in: Brief, Desk and Explore. |
+| **Brief** (`brief.html`) and **Desk** (`desk.html`) | The day in one full-screen view, with a welcome on the first visit and a catch-up ("since you were last here") after each new close. *Brief*: eleven chapters (the day, the crowd, under the surface, the sectors, the standouts and why they moved, earnings, rates and the economy, the mood, your money, since you started, what's next) with one chart that changes shape as you scroll; switch it to the week, month or year, replay the last 60 sessions, or press Play. *Terminal*: 24 panels (markets, headlines, Fear & Greed, heatmap, movers, sectors, portfolio, checks, sector mix against the S&P 500, what-if sliders, a deposit planner, calendar, watchlist, readings, earnings, unusual volume, breadth, rates and the curve, economy, insider trades, analyst changes, highs and lows, dividends, signals), each with an Ask Claude button, in saved layouts, linked by sector, run from a command line (type `HELP`). Press B or T to switch, / to type a command, ← → to step through the story. |
 | **Portfolio** (`portfolio.html`) | Holdings (value, day change, cost, gain, 52-week range, RSI, trend, earnings, sparkline); totals against cost and against money deposited; a watchlist; a deposit calculator (keep the mix, move toward targets without selling, or pick amounts; any stock or ETF by sector list, stock list or search; shares to buy, new weights, average cost, beta, volatility, dividends and look-through before and after); rule-based checks; what the ETFs really hold, by company and sector; a holdings heatmap; findings worked out from your holdings (what explains your gain or loss, concentration, risk, best and worst days); performance since you started investing (or 1M to 2Y) against the S&P 500; what is coming up and how much your holdings usually move on those days. |
-| **Today** | The market's day, your holdings and watchlist with what is worth knowing about each, the biggest moves and unusual volume, sectors, new highs and lows, analyst rating and target changes, earnings just reported, the next three days, new listings and delistings, and the status of every data source. |
 | **Screener** | About 8,800 US stocks and liquid ETFs. Finviz-style filters (descriptive, fundamental, technical), a min/max range on any number, sixteen one-click signals, nine views including dividends, a chart grid and your own columns, stars for the watchlist, ticks to compare, saved screens, CSV export and an "Ask Claude about these" button. The whole screen lives in the URL. |
 | **Map** | Treemaps of the S&P 500, Nasdaq-100, stocks over $10B, $2B–$10B, ETFs, what is inside a fund, or what you own. Size by market value, dollar volume or equally; color by change or by change against the S&P 500, from 1 day to 1 year. Click a sector to zoom into its industries; hover for a six-month chart. |
 | **Market** | Findings, CNN's Fear & Greed Index (its seven parts, history, time in each zone, what the S&P 500 did after similar readings), indices and futures, sector performance and rotation, breadth, Treasury yields and credit, the economy (inflation, jobs, GDP, retail sales, sentiment, mortgage rates), an earnings season scoreboard, sector valuations and industry groups. |

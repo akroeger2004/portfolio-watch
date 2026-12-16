@@ -678,3 +678,11 @@ section.card:fullscreen { overflow: auto; border-radius: 0; padding: 18px 22px; 
 :root[data-theme="dark"] .footer { background: #04070d; border-top: 1px solid var(--line); }
 :root[data-theme="dark"] table th { font-family: var(--font-mono, monospace); letter-spacing: .06em; }
 :root[data-theme="dark"] .topbar .brand-tag { display: none; }
+/* the Explore button in the four-item menu */
+.nav .nav-x { position: relative; padding: 7px 11px; border: 0; border-radius: 8px; background: none; color: #b8c4d6; font: inherit; font-weight: 550; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
+.nav .nav-x:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+.nav .nav-x.on { color: #fff; }
+.nav .nav-cur { color: #ffb020; }
+:root[data-theme="dark"] .nav .nav-x { font-family: var(--font-mono, monospace); text-transform: uppercase; letter-spacing: .07em; font-size: 11.5px; font-weight: 600; color: #8b9bb3; padding: 6px 10px; }
+:root[data-theme="dark"] .nav .nav-x.on { color: #fff; box-shadow: inset 0 0 0 1px #22355a; }
+.nav a[href="index.html"]::after, .mobile-nav a[href="index.html"]::after { display: none !important; }

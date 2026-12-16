@@ -8,7 +8,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("BASE", "http://127.0.0.1:8000/")
-PAGES = ["index.html", "portfolio.html", "today.html", "screener.html", "map.html", "market.html", "calendar.html",
+PAGES = ["index.html", "brief.html", "desk.html", "portfolio.html", "screener.html", "map.html", "market.html", "calendar.html",
          "insiders.html", "compare.html", "about.html", "stock.html?t=AAPL"]
 IGNORE = ("tradingview", "favicon", "Failed to load resource", "ERR_", "net::", "Permissions policy", "unload")  # third-party widgets, optional files
 
@@ -31,7 +31,7 @@ def main():
             if errors:
                 failures.append((path, list(errors)))
         errors.clear()
-        page.goto(BASE + "index.html?smoke=1#term", wait_until="load")
+        page.goto(BASE + "desk.html?smoke=1", wait_until="load")
         page.wait_for_timeout(4500)
         panels = page.evaluate("document.querySelectorAll('.pnl').length")
         page.keyboard.press("/")

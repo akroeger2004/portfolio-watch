@@ -8,7 +8,7 @@ PW.boot('', async (main) => {
   const r = S.by[t];
   const st = await PF.prime(S);
   const h = await PW.hist(t);
-  document.title = `${t} · Portfolio Watch`;
+  document.title = `${t} · Market Manager`;
   main.replaceChildren();
   const notes = [];
 
