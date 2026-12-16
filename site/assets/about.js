@@ -28,7 +28,7 @@ PW.boot('about.html', async (main) => {
   main.append(el('div', { class: 'section-title' }, el('h2', { text: 'Architecture' })),
     el('section', { class: 'card' },
       el('div', { class: 'flow' },
-        node('Sources', '14 free feeds', 'Nasdaq, Yahoo Finance, CNN, FRED, BLS, the Federal Reserve and State Street. No logins or API keys.'), arrow(),
+        node('Sources', '15 free feeds', 'Nasdaq, Yahoo Finance, CNN, FRED, BLS, the Federal Reserve, State Street and news feeds. No logins or API keys.'), arrow(),
         node('GitHub Actions', 'Nightly Python build', 'Runs after every close (plus a backup run). Fetches, cleans and computes 70+ fields per symbol in about 11 minutes.'), arrow(),
         node('State branch', 'Daily history', 'Fundamentals, calendars, insider trades, change logs and one snapshot per day, kept as a single replaced commit.'), arrow(),
         node('GitHub Pages', 'Static site', 'JSON data files and per-symbol histories, served from a CDN. A market report is also posted as a GitHub issue.'), arrow(),

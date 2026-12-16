@@ -166,3 +166,36 @@ def test_analyst_change_threshold():
     e = fundamentals.analyst_change(old, {"rec": 1.8, "target": 100.0, "recn": 20}, "X", "2026-12-08")
     assert e["kind"] == "analyst" and e["rec1"] == 1.8 and e["since"] == "2026-12-01"
     assert fundamentals.analyst_change({}, {"rec": 1.0}, "X", "2026-12-08") is None
+
+
+def test_news_parse_and_relevance():
+    import datetime as dt
+    from pw import news
+    rss = """<?xml version="1.0"?><rss><channel>
+    <item><title>Oracle (ORCL) Stock Jumps As Q2 Results Clash With CapEx Risk - Yahoo Finance</title>
+      <link>https://example.com/a</link><pubDate>Wed, 16 Dec 2026 15:44:25 GMT</pubDate><source url="https://finance.yahoo.com">Yahoo Finance</source></item>
+    <item><title>Oracle (ORCL) stock jumps as Q2 results clash with capex risk - Other Site</title>
+      <link>https://example.com/b</link><pubDate>Wed, 16 Dec 2026 15:40:00 GMT</pubDate></item>
+    <item><title>Stocks settle lower on the prospects of higher interest rates</title>
+      <link>https://example.com/c</link><pubDate>Wed, 16 Dec 2026 17:26:03 +0000</pubDate></item>
+    <item><title>Oracle news from last month - Old News</title>
+      <link>https://example.com/d</link><pubDate>Mon, 16 Nov 2026 10:00:00 GMT</pubDate></item>
+    </channel></rss>"""
+    now = dt.datetime(2026, 12, 16, 22, 0, tzinfo=dt.timezone.utc)
+    items = news.parse_rss(rss, now)
+    assert [x["link"] for x in items] == ["https://example.com/c", "https://example.com/a"]  # newest first, no repeat, no old item
+    assert items[1]["t"] == "Oracle (ORCL) Stock Jumps As Q2 Results Clash With CapEx Risk" and items[1]["src"] == "Yahoo Finance"
+    assert items[1]["ts"] == "2026-12-16T15:44Z"
+    assert [x["link"] for x in news.relevant(items, "ORCL", "Oracle Corporation")] == ["https://example.com/a"]
+    assert news.short_name("Meta Platforms, Inc.") == "Meta Platforms"
+    assert news.short_name("Oracle Corporation") == "Oracle"
+
+
+def test_news_symbols_picks_movers_then_large():
+    from pw.build import news_symbols
+    rows = {f"S{i}": {"t": f"S{i}", "type": "stock", "idx": "S", "chg": i - 10, "mcap": (i + 1) * 1e9} for i in range(21)}
+    rows["BIG"] = {"t": "BIG", "type": "stock", "idx": "", "chg": -12, "mcap": 5e11}
+    rows["FUND"] = {"t": "FUND", "type": "etf", "idx": "", "chg": 9, "mcap": 9e11}
+    movers, large = news_symbols(rows, n_movers=2, n_big=1, n_large=3)
+    assert movers == ["S20", "S19", "S0", "S1", "BIG"]
+    assert "FUND" not in movers + large and not set(movers) & set(large)

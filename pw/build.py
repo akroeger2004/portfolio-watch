@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from . import calc, calendars, fundamentals, history, macro, net, report, universe
+from . import news as newsfeed
 
 COLS = [
     "t", "n", "type", "sec", "ind", "ctry", "exch", "idx", "mcap", "price", "chg", "vol", "avgvol", "relvol",
@@ -90,6 +91,18 @@ class Run:
             self.steps[name] = {"ok": False, "seconds": round(time.time() - t, 1), "error": repr(exc)[:300]}
             self.log(f"{name}: FAILED {exc!r}")
             return None
+
+
+def news_symbols(by_sym, n_movers=8, n_big=10, n_large=30):
+    """The S&P 500's biggest gainers and losers, other big companies that moved 5% or more, and the
+    largest companies: the symbols whose headlines are worth fetching each night."""
+    stocks = [r for r in by_sym.values() if r.get("type") == "stock" and isinstance(r.get("chg"), (int, float))]
+    sp = sorted((r for r in stocks if "S" in (r.get("idx") or "")), key=lambda r: r["chg"])
+    big = sorted((r for r in stocks if (r.get("mcap") or 0) >= 1e10 and abs(r["chg"]) >= 5), key=lambda r: -abs(r["chg"]))
+    movers = list(dict.fromkeys(r["t"] for r in sp[-n_movers:][::-1] + sp[:n_movers]))
+    movers += [r["t"] for r in big if r["t"] not in movers][:n_big]
+    large = [r["t"] for r in sorted((r for r in stocks if r.get("mcap")), key=lambda r: -r["mcap"])[:n_large]]
+    return list(dict.fromkeys(movers)), [s for s in large if s not in movers]
 
 
 def build(args):
@@ -245,6 +258,12 @@ def build(args):
     # ---- daily snapshot, listings and analyst changes ----
     by_sym = {r[0]: dict(zip(COLS, r)) for r in rows}
     write_json(run.out / "maphistory.json", map_history(dates, series, by_sym))
+
+    # ---- headlines: why the day's movers moved (public symbols only, never holdings) ----
+    movers, large = news_symbols(by_sym)
+    names = {s: by_sym[s].get("n") for s in set(movers) | set(large)}
+    headlines = run.step("news", newsfeed.fetch_news, movers, large, names, log=log)
+    write_json(run.out / "news.json", {"asof": dates[-1], "built": utc_now(), **(headlines or {"market": [], "by": {}})})
     snaps = st / "snapshots"
     new_today = gone_today = []
     if not args.limit and run.steps.get("stocks", {}).get("ok") and run.steps.get("quotes", {}).get("ok"):
@@ -277,6 +296,7 @@ def build(args):
         "closes": len(series), "earnings calendar": n or 0, "economic calendar": len(econ), "treasury yields": len(fred),
         "fear and greed": 1 if fg and not fg.get("stale") else 0, "fundamentals": (res or {}).get("refreshed", 0),
         "dividend calendar": n_div or 0, "ipo calendar": len(ipos), "economy": len(economy),
+        "news": len((headlines or {}).get("by", {})),
     }
     status = {
         "run_time": utc_now(), "built": utc_now(), "asof": dates[-1], "today": run.today,

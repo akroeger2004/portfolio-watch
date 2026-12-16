@@ -782,7 +782,7 @@ PW.boot('index.html', async (main) => {
           el('button', { class: 'btn lg primary', type: 'button', onclick: loadSample }, 'Try a sample portfolio'),
           el('button', { class: 'btn lg', type: 'button', onclick: () => importer() }, 'Import your holdings'),
           el('a', { class: 'btn lg', href: 'desk.html' }, 'Open the Desk →')),
-        el('div', { class: 'hero-stats' }, stat(fmt.int(S.rows.length), 'stocks and ETFs'), stat('14', 'free data sources'),
+        el('div', { class: 'hero-stats' }, stat(fmt.int(S.rows.length), 'stocks and ETFs'), stat('15', 'free data sources'),
           stat('70+', 'fields per symbol'), stat('0', 'logins or API keys'))),
       snapshot));
     main.before(hero);
@@ -812,7 +812,7 @@ PW.boot('index.html', async (main) => {
       }, el('div', { class: 'fi' }, PW.icon(ic, 20)), el('h3', { text: title }), el('p', { text: text }), el('span', { class: 'go', text: cta + ' →' })))),
     el('div', { class: 'section-title' }, el('h2', { text: 'How it works' }), el('a', { href: 'about.html', text: 'Architecture and methodology →' })),
     el('div', { class: 'steps' },
-      el('div', { class: 'step' }, el('h3', { text: 'Fetch' }), el('p', { text: 'After every close, GitHub Actions pulls quotes, two years of prices, fundamentals, calendars, insider trades and macro data from 14 free sources.' })),
+      el('div', { class: 'step' }, el('h3', { text: 'Fetch' }), el('p', { text: 'After every close, GitHub Actions pulls quotes, two years of prices, fundamentals, calendars, insider trades, macro data and headlines from 15 free sources.' })),
       el('div', { class: 'step' }, el('h3', { text: 'Compute' }), el('p', { text: 'Python works out 70+ fields per symbol (performance, RSI, moving averages, volatility, beta), plus breadth, sector rotation and a daily history.' })),
       el('div', { class: 'step' }, el('h3', { text: 'Publish' }), el('p', { text: 'The site is rebuilt on GitHub Pages and a market report is posted as a GitHub issue. A backup run covers a dropped schedule.' })),
       el('div', { class: 'step' }, el('h3', { text: 'Analyze privately' }), el('p', { text: 'Your holdings never leave your browser: the portfolio math runs locally, works offline as an installed app, and is backed up to a file.' }))),
