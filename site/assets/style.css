@@ -110,7 +110,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .brand-mark svg { display: block; }
 .brand-name { font-weight: 700; font-size: 16px; letter-spacing: -.01em; font-family: var(--font-display); }
 .brand-tag { display: block; font-size: 10.5px; color: var(--brand-ink-2); font-weight: 500; letter-spacing: .02em; margin-top: -2px; }
-.nav { display: flex; gap: 2px; flex: 1; min-width: 0; }
+.nav { display: flex; gap: 2px; flex: 1; min-width: 0; align-self: stretch; align-items: center; overflow: hidden; }
 .nav a { position: relative; padding: 7px 11px; border-radius: 8px; color: #b8c4d6; font-weight: 550; font-size: 13.5px; white-space: nowrap; transition: background .15s, color .15s; }
 .nav a:hover { background: rgba(255, 255, 255, .07); color: #fff; text-decoration: none; }
 .nav a.on { color: #fff; background: rgba(96, 165, 250, .16); }
@@ -147,9 +147,20 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tape .nm { color: #8fa1ba; font-weight: 600; letter-spacing: .02em; }
 @keyframes tape { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 
-@media (max-width: 1240px) { .brand-tag { display: none; } .topbar input.quick { width: 170px; } .topbar input.quick:focus { width: 220px; } .kbd { display: none; } }
+@media (max-width: 1440px) { .brand-tag { display: none; } .nav a { padding: 7px 9px; } .nav a.on::after { left: 9px; right: 9px; } }
+/* medium widths: the search shrinks to an icon and opens over the menu when clicked */
+@media (max-width: 1380px) and (min-width: 1121px) {
+  .search { width: 34px; height: 34px; }
+  .topbar input.quick { position: absolute; right: 0; top: 0; width: 34px; padding: 0 0 0 31px; color: transparent; cursor: pointer; }
+  .topbar input.quick::placeholder { color: transparent; }
+  .topbar input.quick:focus { width: 320px; color: var(--ink); padding: 0 12px 0 32px; cursor: text; z-index: 5; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); }
+  .topbar input.quick:focus::placeholder { color: #8b9ab0; }
+  .kbd { display: none; }
+}
 @media (max-width: 1120px) {
   .nav { display: none; }
+  .topbar input.quick { width: 200px; }
+  .kbd { display: none; }
   .menu-btn { display: grid; }
   .mobile-nav.open { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; padding: 10px 20px 14px; background: var(--brand-2); }
   .mobile-nav a { color: #dbe4f0; padding: 8px 10px; border-radius: 8px; font-weight: 550; }
