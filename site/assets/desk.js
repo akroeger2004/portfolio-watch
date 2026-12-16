@@ -1224,7 +1224,8 @@
   }
   function welcomeCard() {
     return noteCard('WELCOME', 'A personal market terminal.', [
-      `Built by ${PW.AUTHOR.name}. Every weekday after the close (and again around noon), a Python pipeline on GitHub Actions gathers prices, fundamentals, calendars, insider trades and headlines for ${fmt.int(S.rows.length)} US stocks and ETFs from free sources.`,
+      ['Built by ', el('a', { href: PW.AUTHOR.linkedin || PW.AUTHOR.github, target: '_blank', rel: 'noopener noreferrer', text: PW.AUTHOR.name }),
+        `. Every weekday after the close (and again around noon), a Python pipeline on GitHub Actions gathers prices, fundamentals, calendars, insider trades and headlines for ${fmt.int(S.rows.length)} US stocks and ETFs from free sources.`],
       'This page tells the day as a story; the terminal lets you dig into anything. Holdings you add stay in your browser.'],
     [el('button', { type: 'button', class: 'ch-cta', onclick: (e) => { e.currentTarget.closest('.dk-note').remove(); startPlay(); }, text: '▶ PLAY THE STORY' }),
       el('button', { type: 'button', class: 'ch-cta ghost', onclick: (e) => { e.currentTarget.closest('.dk-note').remove(); setMode('term'); }, text: 'OPEN THE TERMINAL' }),

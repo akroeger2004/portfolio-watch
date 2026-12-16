@@ -8,7 +8,7 @@
 
 ![The Desk telling the day as a story](docs/desk.gif)
 
-Designed and built by **Andrew Kroeger** ([GitHub](https://github.com/akroeger2004)).
+Designed and built by **Andrew Kroeger** ([LinkedIn](https://www.linkedin.com/in/andrew-kroeger-850742383/) · [GitHub](https://github.com/akroeger2004)).
 
 A Finviz- and TradingView-style site for one investor: a screener of every US stock and liquid ETF,
 market heatmaps, CNN's Fear & Greed Index, earnings, dividend and economic calendars, insider trades

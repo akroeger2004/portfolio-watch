@@ -254,7 +254,7 @@ const PW = (() => {
   }
 
   // who built the site; add the LinkedIn address here and it appears in the footer, the About page and the Desk
-  const AUTHOR = { name: 'Andrew Kroeger', github: 'https://github.com/akroeger2004', linkedin: '' };
+  const AUTHOR = { name: 'Andrew Kroeger', github: 'https://github.com/akroeger2004', linkedin: 'https://www.linkedin.com/in/andrew-kroeger-850742383/' };
   function footer() {
     const foot = el('footer', { class: 'footer' });
     const pages = el('div', null, el('h4', { text: 'Pages' }), PAGES.map(([href, label]) => el('a', { href, text: label })));
