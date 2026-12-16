@@ -331,16 +331,30 @@ const PW = (() => {
     });
     root.prepend(grid);
     if (opt.zero && y0 < 0 && y1 > 0) root.append(svg('line', { x1: m.l, x2: m.l + iw, y1: Y(0), y2: Y(0), stroke: css('--axis'), 'stroke-width': 1 }));
-    // x labels: about one every 110px, at month starts when the range is long
-    const want = Math.max(2, Math.floor(iw / 110));
-    const step = Math.max(1, Math.round(nPts / want));
-    const long = nPts > 130;
-    for (let i = 0; i < nPts; i += step) {
-      const d = opt.x[i];
-      if (!d) continue;
-      const label = opt.xFmt ? opt.xFmt(d) : long ? fmt.date(d, { month: 'short', year: '2-digit' }) : fmt.date(d);
-      root.append(svg('text', { x: X(i), y: H - 6, 'text-anchor': i === 0 ? 'start' : 'middle', text: label }));
+    // x labels: about one every 90px. Daily data over more than two months is labelled at the first
+    // trading day of each month (thinned to fit), so a month never appears twice.
+    const want = Math.max(2, Math.floor(iw / 90));
+    const isDate = !opt.xFmt && /^\d{4}-\d{2}-\d{2}$/.test(opt.x[0] || '');
+    let xt = [];
+    if (isDate && nPts > 45) {
+      for (let i = 1; i < nPts; i++) if (opt.x[i].slice(0, 7) !== opt.x[i - 1].slice(0, 7)) xt.push(i);
+      const k = Math.ceil(xt.length / want) || 1;
+      xt = xt.filter((_, j) => j % k === 0);
+    } else {
+      const step = Math.max(1, Math.round(nPts / want));
+      for (let i = 0; i < nPts; i += step) xt.push(i);
     }
+    const years = isDate ? new Set(opt.x.map((d) => d.slice(0, 4))).size : 1;
+    xt.forEach((i) => {
+      const d = opt.x[i];
+      if (!d) return;
+      let label;
+      if (opt.xFmt) label = opt.xFmt(d);
+      else if (isDate && nPts > 45) label = fmt.date(d, { month: 'short' }) + (years > 1 && (d.slice(5, 7) === '01' || xt.length <= 4 || nPts > 300) ? " '" + d.slice(2, 4) : '');
+      else label = fmt.date(d);
+      const x = X(i);
+      root.append(svg('text', { x, y: H - 6, 'text-anchor': x < m.l + 20 ? 'start' : x > m.l + iw - 20 ? 'end' : 'middle', text: label }));
+    });
     series.forEach((s) => {
       let d = '', pen = false;
       s.values.forEach((v, i) => {

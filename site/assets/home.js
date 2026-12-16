@@ -5,6 +5,7 @@ PW.boot('index.html', async (main) => {
   const [fg, cal, D] = await Promise.all([PW.optional('feargreed.json'), PW.optional('calendar.json'), PW.dates()]);
   const today = (cal && cal.today) || PW.todayISO();
   const p = PF.load();
+  let calcText = '';  // the deposit calculator's latest result, for Ask Claude
   main.replaceChildren();
 
   const head = el('div', { class: 'page-head' },
@@ -39,7 +40,9 @@ PW.boot('index.html', async (main) => {
     isNum(v.deposits) ? tile('Against money deposited', fmt.signedMoney(v.depGain), signed(v.depGainPct), `Deposited ${fmt.money(v.deposits)}`)
       : tile('Against money deposited', '–', null, el('a', { href: '#', onclick: (e) => { e.preventDefault(); editor(PF.load()); } }, 'Add your deposits')),
     tile('Cash', fmt.money(v.cash), null, `${fmt.pct((v.cash / (v.total || 1)) * 100, 1)} of the portfolio`));
-  const perfTile = tile('Your mix over 1 year', '…', null, 'Loading');
+  const since = /^\d{4}-\d{2}$/.test(p.since || '') ? p.since : null;
+  const sinceLabel = since ? fmt.date(since + '-01', { month: 'short', year: 'numeric' }) : null;
+  const perfTile = tile(since ? `Since you started (${sinceLabel})` : 'Your mix over 1 year', '…', null, 'Loading');
   tiles.append(perfTile);
   if (fg) tiles.append(el('a', { href: 'market.html', class: 'tile', style: { color: 'inherit', textDecoration: 'none' } },
     el('div', { class: 'label', text: 'Fear & Greed (CNN)' }), el('div', { class: 'value', text: fmt.num(fg.score, 0) }),
@@ -81,6 +84,7 @@ PW.boot('index.html', async (main) => {
       el('div', { class: 'note', text: 'Hover a sector to see its weight in the S&P 500.' }));
   }
   main.append(holdCard);
+  main.append(depositCard());
 
   // ---- checks and look-through ----
   const grid2 = el('div', { class: 'grid cols-3 section' });
@@ -138,13 +142,44 @@ PW.boot('index.html', async (main) => {
   PW.drawn(drawMap);
 
   // ---- performance with today's holdings ----
-  const perfCard = el('section', { class: 'card section' }, el('div', { class: 'card-head' },
-    el('h2', { text: 'Your current holdings over the past year' }),
-    el('span', { class: 'muted small', text: 'What today’s shares would have been worth each day, against the same money in the S&P 500 (SPY)' })));
+  const PERIODS = (since ? [['start', 'Since ' + sinceLabel]] : []).concat([['1m', '1M'], ['3m', '3M'], ['6m', '6M'], ['ytd', 'YTD'], ['1y', '1Y'], ['2y', '2Y']]);
+  const PERIOD_OPTS = { start: { from: since + '-01' }, '1m': { days: 21 }, '3m': { days: 63 }, '6m': { days: 126 }, ytd: { from: today.slice(0, 4) + '-01-01' }, '1y': { days: 252 }, '2y': { days: 600 } };
+  const PERIOD_WORDS = { start: `since you started investing (${sinceLabel})`, '1m': 'over the past month', '3m': 'over the past 3 months', '6m': 'over the past 6 months', ytd: 'this year', '1y': 'over the past year', '2y': 'over the past 2 years' };
+  let perfPeriod = since ? 'start' : '1y';
+  const perfTitle = el('h2');
+  const perfCard = el('section', { class: 'card section' }, el('div', { class: 'card-head' }, perfTitle,
+    PW.seg(PERIODS, perfPeriod, (k) => { perfPeriod = k; drawPerf(); })),
+  el('div', { class: 'muted small', style: { marginBottom: '8px' }, text: 'What today’s shares would have been worth each day, against the same money in the S&P 500 (SPY). ' +
+    'Your account itself grew as you deposited, so its return differs: Fidelity’s time-weighted return accounts for when money went in.' }));
   const perfChart = el('div');
   const perfStats = el('div', { class: 'tiles', style: { marginTop: '12px' } });
   perfCard.append(perfChart, perfStats);
+  if (!since) {
+    const m = el('input', { type: 'month', max: today.slice(0, 7), 'aria-label': 'Month you started investing' });
+    perfCard.append(el('div', { class: 'notice row', style: { marginTop: '12px' } }, el('span', { text: 'When did you start investing?' }), m,
+      el('button', { class: 'btn small primary', type: 'button', onclick: () => { if (m.value) { PF.save({ ...PF.load(), since: m.value }); location.reload(); } } }, 'Use it'),
+      el('span', { class: 'muted small', text: 'The chart and returns will start there.' })));
+  }
   main.append(perfCard);
+  let perfText = '';
+  async function drawPerf() {
+    const h = await PF.history(v, PERIOD_OPTS[perfPeriod]);
+    const words = PERIOD_WORDS[perfPeriod];
+    perfTitle.textContent = 'Your current holdings ' + words;
+    PW.drawn(() => PW.lineChart(perfChart, {
+      x: h.dates, height: 240, yFmt: (x) => fmt.money(x, 0), tipFmt: (x) => fmt.money(x),
+      series: [{ name: 'Your holdings', values: h.values, color: PW.css('--series-1') }, { name: 'S&P 500 (SPY), same start', values: h.spy, color: PW.css('--ink-3'), width: 1.5 }],
+    }));
+    const stat = (label, a, b, f, hint) => el('div', { class: 'tile' }, el('div', { class: 'label', text: label }),
+      el('div', { class: 'value', style: { fontSize: '20px' }, text: f(a) }), el('div', { class: 'foot', text: `S&P 500: ${b == null ? '1.00' : f(b)}${hint ? ' · ' + hint : ''}` }));
+    perfStats.replaceChildren(
+      stat('Return', h.ret, h.spyRet, (x) => fmt.signedPct(x, 1), `from the ${fmt.dateLong(h.dates[0])} close`),
+      stat('Volatility (yearly)', h.vol, h.spyVol, (x) => fmt.pct(x, 1), 'how much it swings'),
+      stat('Worst drop from a high', h.mdd, h.spyMdd, (x) => fmt.pct(x, 1)),
+      stat('Beta to the S&P 500', h.beta, null, (x) => fmt.num(x, 2), '1.2 means 20% bigger swings'));
+    perfText = `My current holdings ${words}: ${fmt.signedPct(h.ret, 1)} vs S&P 500 ${fmt.signedPct(h.spyRet, 1)}; volatility ${fmt.pct(h.vol, 1)} vs ${fmt.pct(h.spyVol, 1)}; worst drop ${fmt.pct(h.mdd, 1)}; beta ${fmt.num(h.beta, 2)}.`;
+    return h;
+  }
 
   // ---- upcoming ----
   const upCard = el('section', { class: 'card section' }, el('div', { class: 'card-head' }, el('h2', { text: 'Coming up for your holdings' }),
@@ -154,21 +189,11 @@ PW.boot('index.html', async (main) => {
   main.append(upCard);
 
   // ---- async parts ----
-  const hist = await PF.history(v);
-  perfTile.querySelector('.value').textContent = fmt.signedPct(hist.ret, 1);
-  perfTile.querySelector('.value').className = 'value ' + PW.cls(hist.ret);
-  perfTile.querySelector('.foot').textContent = `S&P 500 ${fmt.signedPct(hist.spyRet, 1)} · today's shares, held all year`;
-  PW.drawn(() => PW.lineChart(perfChart, {
-    x: hist.dates, height: 240, yFmt: (x) => fmt.money(x, 0), tipFmt: (x) => fmt.money(x),
-    series: [{ name: 'Your holdings', values: hist.values, color: PW.css('--series-1') }, { name: 'S&P 500 (SPY), same start', values: hist.spy, color: PW.css('--ink-3'), width: 1.5 }],
-  }));
-  const stat = (label, a, b, f, hint) => el('div', { class: 'tile' }, el('div', { class: 'label', text: label }),
-    el('div', { class: 'value', style: { fontSize: '20px' }, text: f(a) }), el('div', { class: 'foot', text: `S&P 500: ${b == null ? '1.00' : f(b)}${hint ? ' · ' + hint : ''}` }));
-  perfStats.append(
-    stat('1-year return', hist.ret, hist.spyRet, (x) => fmt.signedPct(x, 1)),
-    stat('Volatility (yearly)', hist.vol, hist.spyVol, (x) => fmt.pct(x, 1), 'how much it swings'),
-    stat('Worst drop from a high', hist.mdd, hist.spyMdd, (x) => fmt.pct(x, 1)),
-    stat('Beta to the S&P 500', hist.beta, null, (x) => fmt.num(x, 2), '1.2 means 20% bigger swings'));
+  const first = await drawPerf();
+  perfTile.querySelector('.value').textContent = fmt.signedPct(first.ret, 1);
+  perfTile.querySelector('.value').className = 'value ' + PW.cls(first.ret);
+  perfTile.querySelector('.foot').textContent = `S&P 500 ${fmt.signedPct(first.spyRet, 1)} · today's shares, held ${since ? 'since ' + sinceLabel : 'all year'}`;
+  const hist = await PF.history(v, { days: 600 });
   v.rows.forEach((r) => {
     const c = hist.H[r.s] && hist.H[r.s].c;
     if (c && sparkCells[r.s]) sparkCells[r.s].replaceChildren(PW.spark(c.slice(-126)));
@@ -228,7 +253,181 @@ PW.boot('index.html', async (main) => {
 
   PW.claude.page = () => 'I am on the Portfolio page. Checks it shows:\n' + fl.map((f) => `- ${f.title}: ${f.detail}`).join('\n') +
     (upcoming.length ? '\nComing up:\n' + upcoming.slice(0, 8).map((u) => `- ${u.title}. ${u.detail}`).join('\n') : '') +
-    `\nMy holdings held for the past year: ${fmt.signedPct(hist.ret, 1)} vs S&P 500 ${fmt.signedPct(hist.spyRet, 1)}; volatility ${fmt.pct(hist.vol, 1)} vs ${fmt.pct(hist.spyVol, 1)}; beta ${fmt.num(hist.beta, 2)}.`;
+    '\n' + perfText + (since ? ` I started investing in ${sinceLabel}.` : '') + (calcText ? '\n' + calcText : '');
+
+  // ---------- deposit calculator ----------
+
+  function depositCard() {
+    const card = el('section', { class: 'card section' });
+    const base = v.rows.filter((r) => isNum(r.value) && r.price > 0);
+    const invested = base.reduce((a, r) => a + r.value, 0) || 1;
+    const st = { amount: 500, mode: 'same', whole: false, targets: {}, amounts: {}, extra: [] };
+    base.forEach((r) => { st.targets[r.s] = +((r.value / invested) * 100).toFixed(1); st.amounts[r.s] = 0; });
+    const amountIn = el('input', { type: 'number', min: '0', step: '50', value: String(st.amount), style: { width: '120px' }, 'aria-label': 'Deposit amount in dollars' });
+    const wholeIn = el('input', { type: 'checkbox' });
+    const editBox = el('div', { style: { marginTop: '10px' } });
+    const summary = el('div', { class: 'tiles compact', style: { marginTop: '12px' } });
+    const out = el('div', { style: { marginTop: '12px' } });
+    const after = el('div', { class: 'grid cols-2', style: { marginTop: '12px' } });
+    const actions = el('div', { class: 'row', style: { marginTop: '12px' } });
+    card.append(el('div', { class: 'card-head' }, el('h2', { text: 'Deposit calculator' }),
+      el('span', { class: 'muted small', text: 'Try a deposit before you make it: what to buy, and how your mix and risk change. Uses the latest closing prices.' })),
+    el('div', { class: 'row', style: { gap: '14px' } }, el('label', { class: 'row', style: { gap: '6px' } }, el('b', { text: 'Deposit $' }), amountIn),
+      PW.seg([['same', 'Keep my current mix'], ['target', 'Move toward target weights'], ['custom', 'I pick the amounts']], st.mode, (m) => { st.mode = m; drawEdit(); recalc(); }),
+      el('label', { class: 'check' }, wholeIn, 'Whole shares only')),
+    editBox, summary, out, after, actions);
+    amountIn.addEventListener('input', () => { st.amount = Math.max(0, parseFloat(amountIn.value) || 0); drawEdit(); recalc(); });
+    wholeIn.addEventListener('change', () => { st.whole = wholeIn.checked; recalc(); });
+
+    const rowsNow = () => base.map((r) => ({ s: r.s, name: r.name, price: r.price, value: r.value, sh: r.sh, cost: r.cost, row: r.row }))
+      .concat(st.extra.map((s) => ({ s, name: S.by[s].n, price: S.by[s].price, value: 0, sh: 0, cost: 0, row: S.by[s] })));
+
+    function drawEdit() {
+      if (st.mode === 'same') {
+        editBox.replaceChildren(el('div', { class: 'muted small', text: 'Splits the deposit in the proportions you hold now, so your weights stay where they are.' }));
+        return;
+      }
+      const isT = st.mode === 'target';
+      const sumNode = el('span');
+      const updSum = () => {
+        const tot = rowsNow().reduce((a, r) => a + ((isT ? st.targets : st.amounts)[r.s] || 0), 0);
+        sumNode.textContent = isT
+          ? `Targets add up to ${fmt.num(tot, 1)}%` + (Math.abs(tot - 100) > 0.05 ? ' (scaled to 100% for the math)' : '') + '. The deposit goes first to whatever is furthest below its target; nothing is sold.'
+          : `${fmt.money(tot)} of ${fmt.money(st.amount)} assigned` + (tot > st.amount + 0.005 ? ' (more than the deposit, so each amount is scaled down)' : tot < st.amount - 0.005 ? `; the other ${fmt.money(st.amount - tot)} stays as cash` : '');
+      };
+      const inputs = rowsNow().map((r) => {
+        const inp = el('input', { type: 'number', step: 'any', min: '0', value: String((isT ? st.targets : st.amounts)[r.s] ?? 0), style: { width: '86px' }, 'aria-label': (isT ? 'Target percent for ' : 'Dollars for ') + r.s });
+        inp.addEventListener('input', () => { (isT ? st.targets : st.amounts)[r.s] = Math.max(0, parseFloat(inp.value) || 0); updSum(); recalc(); });
+        return el('label', { class: 'row', style: { gap: '6px' } }, el('b', { text: r.s }), isT ? null : '$', inp, isT ? '%' : null);
+      });
+      const addIn = el('input', { type: 'text', class: 'upper', placeholder: 'Add a ticker', style: { width: '110px' }, 'aria-label': 'Ticker to add' });
+      const add = () => {
+        const s = addIn.value.trim().toUpperCase().replace('.', '-');
+        if (!s) return;
+        if (!S.by[s] || !(S.by[s].price > 0)) { PW.toast(`${s} is not in the data. Use the exchange ticker, for example SCHD.`); return; }
+        if (rowsNow().some((r) => r.s === s)) return;
+        st.extra.push(s); st.targets[s] = 0; st.amounts[s] = 0;
+        drawEdit(); recalc();
+      };
+      addIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+      editBox.replaceChildren(el('div', { class: 'row', style: { gap: '16px' } }, inputs,
+        el('span', { class: 'row', style: { gap: '6px' } }, addIn, el('button', { class: 'btn small', type: 'button', onclick: add }, 'Add'))),
+      el('div', { class: 'note' }, sumNode));
+      updSum();
+    }
+
+    function volOf(weights, Hm) {
+      const n = D.length, start = Math.max(1, n - 252), rets = [];
+      for (let i = start; i < n; i++) {
+        let r = 0;
+        for (const [s, w] of Object.entries(weights)) {
+          const c = Hm[s] && Hm[s].c;
+          if (c && isNum(c[i]) && isNum(c[i - 1])) r += w * (c[i] / c[i - 1] - 1);
+        }
+        rets.push(r);
+      }
+      const m = rets.reduce((a, b) => a + b, 0) / rets.length;
+      return Math.sqrt((rets.reduce((a, b) => a + (b - m) ** 2, 0) / (rets.length - 1)) * 252) * 100;
+    }
+
+    let seq = 0;
+    async function recalc() {
+      const my = ++seq;
+      const rows = rowsNow();
+      const dep = st.amount;
+      const inv = rows.reduce((a, r) => a + r.value, 0);
+      const buy = {};
+      if (st.mode === 'same') rows.forEach((r) => { buy[r.s] = inv ? (dep * r.value) / inv : dep / rows.length; });
+      else if (st.mode === 'target') {
+        const tsum = rows.reduce((a, r) => a + (st.targets[r.s] || 0), 0) || 1;
+        const total = inv + dep, short = {};
+        let ssum = 0;
+        rows.forEach((r) => { short[r.s] = Math.max(0, ((st.targets[r.s] || 0) / tsum) * total - r.value); ssum += short[r.s]; });
+        rows.forEach((r) => { buy[r.s] = ssum <= dep ? short[r.s] + (dep - ssum) * ((st.targets[r.s] || 0) / tsum) : (dep * short[r.s]) / ssum; });
+      } else {
+        const asum = rows.reduce((a, r) => a + (st.amounts[r.s] || 0), 0);
+        const k = asum > dep && asum > 0 ? dep / asum : 1;
+        rows.forEach((r) => { buy[r.s] = (st.amounts[r.s] || 0) * k; });
+      }
+      const res = rows.map((r) => {
+        let b = buy[r.s] || 0;
+        let shares = b / r.price;
+        if (st.whole) { shares = Math.floor(shares + 1e-9); b = shares * r.price; }
+        return { ...r, buy: b, shares, newSh: r.sh + shares, newValue: r.value + b, newCost: isNum(r.cost) ? r.cost + b : null };
+      });
+      const spent = res.reduce((a, r) => a + r.buy, 0), left = dep - spent;
+      const newCash = v.cash + left, newTotal = v.total + dep;
+      res.forEach((r) => { r.wNow = (r.value / v.total) * 100; r.wNew = (r.newValue / newTotal) * 100; });
+
+      out.replaceChildren(PW.table([
+        { key: 's', label: 'Holding', fmt: (r) => el('span', null, PW.tickerLink(r.s), r.value ? null : el('span', { class: 'pill blue', style: { marginLeft: '6px' }, text: 'new' })) },
+        { key: 'price', label: 'Price', num: true, fmt: (r) => fmt.price(r.price) },
+        { key: 'buy', label: 'Buy', num: true, fmt: (r) => el('b', { text: fmt.money(r.buy) }) },
+        { key: 'shares', label: 'Shares to buy', num: true, fmt: (r) => fmt.num(r.shares, st.whole ? 0 : 3) },
+        { key: 'newSh', label: 'Shares after', num: true, fmt: (r) => fmt.num(r.newSh, 3) },
+        { key: 'newValue', label: 'Value after', num: true, fmt: (r) => fmt.money(r.newValue) },
+        { key: 'wNow', label: 'Weight now', num: true, fmt: (r) => fmt.pct(r.wNow, 1) },
+        { key: 'wNew', label: 'Weight after', num: true, fmt: (r) => el('b', { text: fmt.pct(r.wNew, 1) }) },
+        { key: 'dw', label: 'Change', num: true, sort: (r) => r.wNew - r.wNow, fmt: (r) => signed(r.wNew - r.wNow, (x) => (Math.abs(x) < 0.05 ? '0.0 pts' : (x > 0 ? '+' : '') + fmt.num(x, 1) + ' pts')) },
+        { key: 'avg', label: 'Avg cost / share', num: true, sort: (r) => r.newCost / r.newSh, fmt: (r) => (isNum(r.newCost) && r.newSh ? (r.sh ? `${fmt.money(r.cost / r.sh)} → ` : '') + fmt.money(r.newCost / r.newSh) : '–') },
+      ], res, { sort: 'buy' }));
+
+      // risk and income, before and after
+      const Hm = await PW.hists(rows.map((r) => r.s));
+      if (my !== seq) return;
+      const wNow = {}, wNew = {};
+      res.forEach((r) => { wNow[r.s] = r.value / v.total; wNew[r.s] = r.newValue / newTotal; });
+      const betaOf = (w) => res.reduce((a, r) => a + w[r.s] * (isNum(r.row && r.row.beta) ? r.row.beta : 1), 0);
+      const incomeOf = (field) => res.reduce((a, r) => a + r[field] * ((r.row && (isNum(r.row.divy) ? r.row.divy : r.row.yld)) || 0) / 100, 0);
+      const sumTile = (label, a, b, f) => el('div', { class: 'tile' }, el('div', { class: 'label', text: label }),
+        el('div', { class: 'value', style: { fontSize: '18px' } }, f(b)), el('div', { class: 'foot', text: `now ${f(a)}` }));
+      summary.replaceChildren(
+        sumTile('Portfolio after', v.total, newTotal, (x) => fmt.money(x)),
+        sumTile('Cash after', v.cash, newCash, (x) => fmt.money(x)),
+        sumTile('Beta to the S&P 500', betaOf(wNow), betaOf(wNew), (x) => fmt.num(x, 2)),
+        sumTile('Volatility (yearly)', volOf(wNow, Hm), volOf(wNew, Hm), (x) => fmt.pct(x, 1)),
+        sumTile('Dividends per year', incomeOf('value'), incomeOf('newValue'), (x) => fmt.money(x)));
+
+      // what you really own, before and after
+      const port2 = { positions: res.filter((r) => r.newSh > 0).map((r) => ({ s: r.s, sh: r.newSh, cost: r.newCost })), cash: newCash, taxable: v.taxable };
+      const v2 = PF.value(port2, S);
+      const lt2 = await PF.lookThrough(v2, S);
+      if (my !== seq || !lt) return;
+      const nowC = new Map(lt.companies.map((c) => [c.s, c.pct]));
+      const nowS = new Map(lt.sectors.map((c) => [c.name, c.pct]));
+      const cmp = (title, list, nowMap, key) => el('section', null, el('h3', { style: { marginBottom: '6px' }, text: title }), PW.table([
+        { key: 'k', label: key, fmt: (x) => (key === 'Company' ? PW.tickerLink(x.k) : x.k) },
+        { key: 'a', label: 'Now', num: true, fmt: (x) => fmt.pct(x.a, 1) },
+        { key: 'b', label: 'After', num: true, fmt: (x) => el('b', { text: fmt.pct(x.b, 1) }) },
+        { key: 'd', label: 'Change', num: true, fmt: (x) => signed(x.b - x.a, (y) => (Math.abs(y) < 0.05 ? '0.0 pts' : (y > 0 ? '+' : '') + fmt.num(y, 1) + ' pts')) },
+      ], list.slice(0, 6).map((x) => ({ k: x.s || x.name, a: nowMap.get(x.s || x.name) || 0, b: x.pct })), { sort: 'b' }));
+      after.replaceChildren(cmp('Biggest companies you own, counting the ETFs', lt2.companies, nowC, 'Company'),
+        cmp('Sectors, counting the ETFs', lt2.sectors, nowS, 'Sector'));
+
+      actions.replaceChildren(el('button', { class: 'btn', type: 'button', disabled: spent <= 0, onclick: () => {
+        if (!confirm('Add these buys and the deposit to your holdings? Do this after your trades go through, then fix shares and costs in Edit holdings if your prices were different.')) return;
+        const port = PF.load();
+        res.filter((r) => r.shares > 0).forEach((r) => {
+          const pos = port.positions.find((x) => x.s === r.s);
+          if (pos) { pos.sh = +(pos.sh + r.shares).toFixed(6); if (isNum(pos.cost)) pos.cost = +(pos.cost + r.buy).toFixed(2); }
+          else port.positions.push({ s: r.s, sh: +r.shares.toFixed(6), cost: +r.buy.toFixed(2), acct: (port.positions[0] || {}).acct || '' });
+        });
+        port.cash = +((port.cash || 0) + left).toFixed(2);
+        if (isNum(port.deposits)) port.deposits = +(port.deposits + dep).toFixed(2);
+        PF.save(port);
+        location.reload();
+      } }, 'I made these buys: update my holdings'),
+      el('span', { class: 'muted small', text: 'Fidelity lets you buy fractional shares of most stocks and ETFs ($1 minimum).' }));
+
+      const topNow = lt.companies[0];
+      calcText = `Deposit calculator: ${fmt.money(dep)} split as "${{ same: 'keep my current mix', target: 'move toward target weights', custom: 'I pick the amounts' }[st.mode]}" would buy ` +
+        res.filter((r) => r.buy > 0).map((r) => `${r.s} ${fmt.money(r.buy)} (${fmt.num(r.shares, 3)} sh), weight ${fmt.pct(r.wNow, 1)} → ${fmt.pct(r.wNew, 1)}`).join('; ') +
+        (topNow ? `; ${topNow.s} look-through ${fmt.pct(topNow.pct, 1)} → ${fmt.pct((lt2.companies.find((c) => c.s === topNow.s) || {}).pct, 1)}` : '') + '.';
+    }
+    drawEdit();
+    recalc();
+    return card;
+  }
 
   // ---------- helpers ----------
   function setMarketText() {
@@ -279,7 +478,7 @@ PW.boot('index.html', async (main) => {
     const tbody = el('tbody');
     const addRow = (pos) => {
       const tr = el('tr', null,
-        el('td', null, el('input', { type: 'text', value: pos.s || '', placeholder: 'VOO', 'aria-label': 'Symbol', style: { textTransform: 'uppercase' } })),
+        el('td', null, el('input', { type: 'text', class: 'upper', value: pos.s || '', placeholder: 'VOO', 'aria-label': 'Symbol' })),
         el('td', null, el('input', { type: 'number', step: 'any', value: pos.sh ?? '', placeholder: '0', 'aria-label': 'Shares' })),
         el('td', null, el('input', { type: 'number', step: 'any', value: pos.cost ?? '', placeholder: 'total paid', 'aria-label': 'Total cost' })),
         el('td', null, el('input', { type: 'text', value: pos.acct || '', placeholder: 'Individual', 'aria-label': 'Account' })),
@@ -291,11 +490,12 @@ PW.boot('index.html', async (main) => {
     const cash = el('input', { type: 'number', step: 'any', value: port.cash ?? 0 });
     const dep = el('input', { type: 'number', step: 'any', value: port.deposits ?? '', placeholder: 'optional' });
     const taxable = el('input', { type: 'checkbox', checked: port.taxable !== false });
+    const sinceIn = el('input', { type: 'month', value: port.since || '', max: PW.todayISO().slice(0, 7) });
     const body = el('div', null,
       el('table', { class: 'data edit-table' }, el('thead', null, el('tr', null, ['Symbol', 'Shares', 'Total cost ($)', 'Account', ''].map((h) => el('th', { text: h })))), tbody),
       el('button', { class: 'btn small', type: 'button', style: { marginTop: '8px' }, onclick: () => addRow({}) }, '+ Add a row'),
-      el('div', { class: 'grid cols-2', style: { marginTop: '14px' } },
-        el('label', null, 'Cash ($) ', cash), el('label', null, 'Total deposited ($) ', dep)),
+      el('div', { class: 'grid cols-3', style: { marginTop: '14px' } },
+        el('label', null, 'Cash ($) ', cash), el('label', null, 'Total deposited ($) ', dep), el('label', null, 'Started investing ', sinceIn)),
       el('p', { style: { marginTop: '10px' } }, el('label', { class: 'check' }, taxable, 'Taxable account (shows tax-loss notes)')),
       el('p', { class: 'muted small', text: 'Total cost is what you paid for all the shares together (Fidelity calls it Cost Basis Total).' }));
     dialog('Edit holdings', body, (dlg) => [
@@ -305,7 +505,7 @@ PW.boot('index.html', async (main) => {
           const [s, sh, cost, acct] = [...tr.querySelectorAll('input')].map((i) => i.value.trim());
           return { s: s.toUpperCase().replace('.', '-').replace('/', '-'), sh: parseFloat(sh), cost: cost === '' ? null : parseFloat(cost), acct };
         }).filter((x) => x.s && x.sh > 0);
-        PF.save({ ...port, positions, cash: parseFloat(cash.value) || 0, deposits: dep.value === '' ? null : parseFloat(dep.value), taxable: taxable.checked });
+        PF.save({ ...port, positions, cash: parseFloat(cash.value) || 0, deposits: dep.value === '' ? null : parseFloat(dep.value), taxable: taxable.checked, since: sinceIn.value || null });
         dlg.close();
         location.reload();
       } }, 'Save'),

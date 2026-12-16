@@ -201,11 +201,17 @@ const PF = (() => {
   }
 
   // ---------- history with today's shares ----------
-  async function history(v, days = 252) {
+  /* opts: {days: n} for the last n trading days, or {from: 'YYYY-MM-DD'} to start at the close
+     before that date (so the first day's move counts). */
+  async function history(v, opts = {}) {
     const D = await PW.dates();
     const syms = v.rows.map((r) => r.s);
     const H = await PW.hists(syms.concat(syms.includes('SPY') ? [] : ['SPY']));
-    const start = Math.max(0, D.length - days - 1);
+    let start;
+    if (opts.from) {
+      const i = D.findIndex((d) => d >= opts.from);
+      start = i < 0 ? D.length - 2 : Math.max(0, i - 1);
+    } else start = Math.max(0, D.length - (opts.days || 252) - 1);
     const vals = [], spy = [];
     const last = {};
     syms.forEach((s) => { const c = H[s] && H[s].c; last[s] = c ? c.slice(start).find(isNum) : null; });
