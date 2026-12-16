@@ -97,6 +97,7 @@ const PW = (() => {
     if (!cache.has(name)) {
       cache.set(name, fetch('data/' + name, { cache: 'no-cache' }).then((r) => {
         if (!r.ok) throw new Error(name + ': HTTP ' + r.status);
+        if (r.headers.get('X-Served-From') === 'cache') offlineNotice();
         return r.json();
       }));
     }
@@ -152,8 +153,8 @@ const PW = (() => {
 
   // ---------- frame ----------
   const PAGES = [
-    ['index.html', 'Portfolio'], ['screener.html', 'Screener'], ['map.html', 'Map'], ['market.html', 'Market'],
-    ['calendar.html', 'Calendar'], ['insiders.html', 'Insiders'],
+    ['index.html', 'Portfolio'], ['today.html', 'Today'], ['screener.html', 'Screener'], ['map.html', 'Map'],
+    ['market.html', 'Market'], ['calendar.html', 'Calendar'], ['insiders.html', 'Insiders'], ['compare.html', 'Compare'],
   ];
   function frame(active) {
     const quick = el('input', { class: 'quick', type: 'search', placeholder: 'Ticker…', 'aria-label': 'Go to a ticker', spellcheck: 'false' });
@@ -168,6 +169,7 @@ const PW = (() => {
         el('button', { class: 'btn claude-btn', type: 'button', title: 'Copy your portfolio and this page, then open Claude', onclick: askClaude }, 'Ask Claude'),
         el('button', { class: 'icon-btn', type: 'button', title: 'Settings', 'aria-label': 'Settings', onclick: openSettings }, '⚙'))));
     document.body.prepend(header);
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
     const foot = el('footer', { class: 'footer' });
     document.body.append(foot);
     optional('status.json').then((st) => {
@@ -562,7 +564,143 @@ const PW = (() => {
     }
   }
 
+  // ---------- offline ----------
+  let offlineShown = false;
+  function offlineNotice() {
+    if (offlineShown) return;
+    offlineShown = true;
+    const show = () => document.body.prepend(el('div', { class: 'offline-bar', role: 'status' },
+      'You are offline. This is the last data saved on this device; it refreshes when you are back online.'));
+    if (document.body) show(); else addEventListener('DOMContentLoaded', show);
+  }
+
+  // ---------- watchlist (stars), kept in this browser ----------
+  const WKEY = 'pw.watch';
+  const watch = {
+    list() { try { return JSON.parse(localStorage.getItem(WKEY)) || []; } catch (e) { return []; } },
+    has(t) { return watch.list().includes(t); },
+    toggle(t) {
+      const l = watch.list();
+      const i = l.indexOf(t);
+      if (i >= 0) l.splice(i, 1); else l.push(t);
+      localStorage.setItem(WKEY, JSON.stringify(l));
+      document.dispatchEvent(new CustomEvent('watchchange', { detail: { t, on: i < 0 } }));
+      return i < 0;
+    },
+  };
+  function star(t, opts = {}) {
+    const b = el('button', { class: 'star' + (opts.big ? ' big' : ''), type: 'button' });
+    const draw = () => {
+      const on = watch.has(t);
+      b.textContent = on ? '★' : '☆';
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.title = on ? `Remove ${t} from your watchlist` : `Add ${t} to your watchlist`;
+      b.setAttribute('aria-label', b.title);
+    };
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); const on = watch.toggle(t); draw(); toast(on ? `${t} added to your watchlist.` : `${t} removed from your watchlist.`, 2200); });
+    document.addEventListener('watchchange', (e) => { if (e.detail.t === t) draw(); });
+    draw();
+    return b;
+  }
+
+  /* Pick a stock or ETF three ways: a sector list, then a list of that sector's stocks (largest
+     first), or by typing a ticker or name. onPick(symbol) runs when one is chosen. */
+  function picker(S, onPick, opts = {}) {
+    const secs = [...new Set(S.rows.map((r) => r.sec).filter(Boolean))].sort((a, b) => (a === 'ETF') - (b === 'ETF') || a.localeCompare(b));
+    const secSel = el('select', { 'aria-label': 'Sector' }, el('option', { value: '', text: 'All sectors' }), secs.map((x) => el('option', { value: x, text: x === 'ETF' ? 'ETFs' : x })));
+    const stockSel = el('select', { 'aria-label': 'Stock', style: { maxWidth: '260px' } });
+    const fill = () => {
+      const list = S.rows.filter((r) => (!secSel.value || r.sec === secSel.value) && r.mcap > 0 && !(opts.exclude && opts.exclude().includes(r.t)))
+        .sort((a, b) => b.mcap - a.mcap).slice(0, 400);
+      stockSel.replaceChildren(el('option', { value: '', text: (secSel.value ? (secSel.value === 'ETF' ? 'ETFs' : secSel.value) : 'Largest') + ': pick one…' }),
+        ...list.map((r) => el('option', { value: r.t, text: `${r.t} · ${(r.n || '').slice(0, 34)}` })));
+    };
+    secSel.addEventListener('change', fill);
+    stockSel.addEventListener('change', () => { if (stockSel.value) { onPick(stockSel.value); stockSel.value = ''; fill(); } });
+    stockSel.addEventListener('focus', fill, { once: true });
+    fill();
+    // type-ahead
+    const input = el('input', { type: 'search', class: 'upper', placeholder: opts.placeholder || 'or type a ticker or name', 'aria-label': 'Search for a stock', autocomplete: 'off', style: { width: '190px' } });
+    const list = el('div', { class: 'suggest', role: 'listbox' });
+    const box = el('span', { class: 'suggest-wrap' }, input, list);
+    let items = [], active = -1;
+    const close = () => { list.replaceChildren(); list.style.display = 'none'; active = -1; };
+    const choose = (t) => { input.value = ''; close(); onPick(t); };
+    input.addEventListener('input', () => {
+      const q = input.value.trim().toUpperCase();
+      if (!q) { close(); return; }
+      const exact = S.rows.filter((r) => r.t === q);
+      const starts = S.rows.filter((r) => r.t !== q && r.t.startsWith(q)).sort((a, b) => (b.mcap || 0) - (a.mcap || 0));
+      const named = S.rows.filter((r) => !r.t.startsWith(q) && (r.n || '').toUpperCase().includes(q)).sort((a, b) => (b.mcap || 0) - (a.mcap || 0));
+      items = exact.concat(starts, named).slice(0, 10);
+      active = items.length ? 0 : -1;
+      list.replaceChildren(...items.map((r, i) => el('div', {
+        class: 'suggest-item' + (i === active ? ' on' : ''), role: 'option', onmousedown: (e) => { e.preventDefault(); choose(r.t); },
+      }, el('b', { text: r.t }), ' ', el('span', { class: 'muted', text: (r.n || '').slice(0, 40) }), el('span', { class: 'faint small', text: ' ' + (r.type === 'etf' ? 'ETF' : r.sec || '') }))));
+      list.style.display = items.length ? 'block' : 'none';
+    });
+    input.addEventListener('keydown', (e) => {
+      if (!items.length) { if (e.key === 'Enter' && S.by[input.value.trim().toUpperCase()]) choose(input.value.trim().toUpperCase()); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        [...list.children].forEach((c, i) => c.classList.toggle('on', i === active));
+      } else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(items[active].t); } else if (e.key === 'Escape') close();
+    });
+    input.addEventListener('blur', () => setTimeout(close, 150));
+    return el('span', { class: 'row picker', style: { gap: '6px' } }, secSel, stockSel, box);
+  }
+
+  /* Findings: each one a heading that states the finding, a paragraph with the numbers and how
+     they were worked out, and a chart. items: [{title, text, how, draw(host)}] */
+  function findings(items) {
+    return el('div', { class: 'findings' }, items.filter(Boolean).map((f) => {
+      const host = el('div', { class: 'finding-chart' });
+      const card = el('article', { class: 'finding' }, el('h3', { text: f.title }), el('p', { text: f.text }),
+        f.how ? el('p', { class: 'how', text: 'How: ' + f.how }) : null, host);
+      if (f.draw) drawn(() => f.draw(host));
+      return card;
+    }));
+  }
+
+  /* Vertical bars for a few labelled values (contributions, counts). rows: [{label, value}] */
+  function columns(host, rows, opt = {}, tries = 0) {
+    host.classList.add('chart');
+    if ((!host.isConnected || !host.clientWidth) && tries < 30) {  // not on the page yet: draw on a later frame
+      requestAnimationFrame(() => columns(host, rows, opt, tries + 1));
+      return;
+    }
+    host.replaceChildren();
+    const W = Math.max(host.clientWidth || 300, 200), H = opt.height || 180, m = { l: 6, r: 46, t: 18, b: 34 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const vals = rows.map((r) => r.value).filter(isNum);
+    const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+    const ticks = niceTicks(lo, hi, 3);
+    const y0 = Math.min(ticks[0], lo), y1 = Math.max(ticks[ticks.length - 1], hi);
+    const Y = (v) => m.t + ih - ((v - y0) / (y1 - y0 || 1)) * ih;
+    const root = svg('svg', { width: W, height: H, role: 'img', 'aria-label': opt.label || 'Bar chart' });
+    ticks.forEach((t) => {
+      root.append(svg('line', { x1: m.l, x2: m.l + iw, y1: Y(t), y2: Y(t), stroke: css('--grid') }));
+      root.append(svg('text', { x: m.l + iw + 6, y: Y(t) + 4, text: (opt.fmt || ((x) => n(x, 0)))(t) }));
+    });
+    const bw = iw / Math.max(rows.length, 1);
+    rows.forEach((r, i) => {
+      const v = isNum(r.value) ? r.value : 0;
+      const x = m.l + i * bw + 2, w = Math.max(2, bw - 4);
+      const yTop = Y(Math.max(v, 0)), yBot = Y(Math.min(v, 0));
+      const color = opt.color || (v >= 0 ? css('--up-fill') : css('--down-fill'));
+      const bar = svg('rect', { x, y: yTop, width: w, height: Math.max(1, yBot - yTop), rx: 3, fill: color });
+      bar.addEventListener('pointermove', (e) => tip(e, el('div', { class: 't-head', text: r.label }), tipRow(opt.name || 'Value', (opt.tipFmt || opt.fmt || ((x) => n(x, 2)))(r.value))));
+      bar.addEventListener('pointerleave', untip);
+      root.append(bar);
+      if (bw >= 26) root.append(svg('text', { x: x + w / 2, y: H - 18, 'text-anchor': 'middle', text: r.label.length > 8 ? r.label.slice(0, 7) + '…' : r.label }));
+    });
+    host.append(root);
+  }
+
   return {
+    watch, star, picker, findings, columns, ask: askClaude,
     el, svg, append, fmt, cls, signed, isNum, todayISO, addDays, daysBetween,
     json, optional, screener, dates, hist, hists, settings, saveSettings, isDark, css,
     boot, toast, copy, claude, tip, untip, tipRow, drawn, redraw,

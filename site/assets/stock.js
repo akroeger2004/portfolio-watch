@@ -3,7 +3,7 @@
 PW.boot('', async (main) => {
   const { el, fmt, isNum, signed } = PW;
   const t = (new URLSearchParams(location.search).get('t') || 'SPY').toUpperCase().replace('.', '-');
-  const [S, D, cal] = await Promise.all([PW.screener(), PW.dates(), PW.optional('calendar.json')]);
+  const [S, D, cal, changes] = await Promise.all([PW.screener(), PW.dates(), PW.optional('calendar.json'), PW.optional('changes.json')]);
   const today = (cal && cal.today) || PW.todayISO();
   const r = S.by[t];
   const st = await PF.prime(S);
@@ -23,9 +23,12 @@ PW.boot('', async (main) => {
   const pills = [r.type === 'etf' ? 'ETF' : r.sec, r.ind, r.ctry, r.exch, (r.idx || '').includes('S') ? 'S&P 500' : null, (r.idx || '').includes('N') ? 'Nasdaq-100' : null].filter(Boolean);
   main.append(el('div', { class: 'page-head' },
     el('div', null,
-      el('h1', null, t, ' ', el('span', { class: 'muted', style: { fontWeight: 500 }, text: r.n })),
+      el('h1', null, t, ' ', el('span', { class: 'muted', style: { fontWeight: 500 }, text: r.n }), ' ', PW.star(t, { big: true })),
       el('div', { class: 'row', style: { marginTop: '6px' } }, pills.map((p) => el('span', { class: 'pill', text: p })),
-        h && h.web ? el('a', { href: h.web, target: '_blank', rel: 'noopener noreferrer', class: 'small', text: 'Website ↗' }) : null)),
+        h && h.web ? el('a', { href: h.web, target: '_blank', rel: 'noopener noreferrer', class: 'small', text: 'Website ↗' }) : null,
+        el('a', { class: 'small', href: 'compare.html?t=' + [t, t === 'SPY' ? 'QQQ' : 'SPY'].join(','), text: 'Compare ⇄' }),
+        r.type === 'stock' ? el('a', { class: 'small', href: 'insiders.html?t=' + encodeURIComponent(t) + '#company', text: 'Insider timeline' }) : null,
+        el('a', { class: 'small', href: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(t.replace('-', '.'))}&type=&dateb=&owner=include&count=40`, target: '_blank', rel: 'noopener noreferrer', text: 'SEC filings ↗' }))),
     el('div', { class: 'quote-head' },
       el('div', null, el('div', { class: 'px', text: '$' + fmt.price(r.price) }), el('div', { class: 'muted small', text: `Close on ${fmt.dateLong(S.asof)}` })),
       el('div', { class: 'chg ' + PW.cls(r.chg), text: `${fmt.signedPct(r.chg)} today` }))));
@@ -163,6 +166,41 @@ PW.boot('', async (main) => {
     ], h.i, { sort: 'd' })));
     const buys = h.i.filter((x) => x.kind === 'Buy'), sales = h.i.filter((x) => x.kind === 'Sale');
     notes.push(`Insiders in the last 12 months: ${buys.length} buys (${fmt.big(buys.reduce((a, x) => a + (x.value || 0), 0), true)}), ${sales.length} sales (${fmt.big(sales.reduce((a, x) => a + (x.value || 0), 0), true)}).`);
+  }
+
+  // ---------- dividends and analyst changes ----------
+  {
+    const divs = ((h && h.d) || []).slice().reverse();
+    const next = cal && (cal.dividends || []).find(([s, ex]) => s === t && ex >= today);
+    const an = ((changes && changes.analysts) || []).filter((e) => e.s === t);
+    const gridD = el('div', { class: 'grid cols-2 section' });
+    if (divs.length || next || isNum(r.divy)) {
+      const yearAgo = PW.addDays(today, -365);
+      const ttm = divs.filter(([ex]) => ex > yearAgo && ex <= today).reduce((a, [, amt]) => a + (amt || 0), 0);
+      gridD.append(el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', { text: 'Dividends' }),
+        el('span', { class: 'muted small', text: next ? `Next ex-dividend ${fmt.dateLong(next[1])}: $${fmt.num(next[2], 4)} a share, paid ${next[3] ? fmt.date(next[3]) : 'later'}` : 'No upcoming ex-date announced' })),
+      el('div', { class: 'kpi-row', style: { marginBottom: '8px' } },
+        el('div', null, el('div', { class: 'k', text: 'Yield' }), el('div', { class: 'v', text: fmt.pct(r.divy ?? r.yld, 2) })),
+        el('div', null, el('div', { class: 'k', text: 'Last 12 months' }), el('div', { class: 'v', text: ttm ? '$' + fmt.num(ttm, 2) : '–' })),
+        el('div', null, el('div', { class: 'k', text: 'Payout ratio' }), el('div', { class: 'v', text: fmt.pct(r.payout, 0) }))),
+      divs.length ? PW.table([{ key: 0, label: 'Ex-date', fmt: (x) => fmt.dateLong(x[0]) }, { key: 1, label: 'Amount', num: true, fmt: (x) => '$' + fmt.num(x[1], 4) },
+        { key: 2, label: 'Paid', fmt: (x) => (x[2] ? fmt.date(x[2]) : '–') }], divs.slice(0, 12)) : el('div', { class: 'muted small', text: 'No dividend history in the data.' })));
+      notes.push(`Dividends: yield ${fmt.pct(r.divy ?? r.yld, 2)}, ${ttm ? '$' + fmt.num(ttm, 2) + ' a share in the last 12 months' : 'no history'}${next ? ', next ex-date ' + next[1] : ''}.`);
+    }
+    if (r.type === 'stock') {
+      gridD.append(el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', { text: 'Analysts' }),
+        el('span', { class: 'muted small', text: `${fmt.int(r.recn)} analysts · average rating ${fmt.num(r.rec, 1)} (1 strong buy – 5 sell)` })),
+      el('div', { class: 'kpi-row', style: { marginBottom: '8px' } },
+        el('div', null, el('div', { class: 'k', text: 'Average target' }), el('div', { class: 'v', text: fmt.money(r.target) })),
+        el('div', null, el('div', { class: 'k', text: 'Upside' }), el('div', { class: 'v' }, signed(r.upside, fmt.signedPct, 1))),
+        el('div', null, el('div', { class: 'k', text: 'Forward EPS' }), el('div', { class: 'v', text: fmt.num(r.feps) }))),
+      an.length ? PW.table([
+        { key: 'd', label: 'Noticed', fmt: (e) => fmt.date(e.d) },
+        { key: 'rec', label: 'Rating', fmt: (e) => (isNum(e.rec0) && isNum(e.rec1) ? `${fmt.num(e.rec0)} → ${fmt.num(e.rec1)}` : '–') },
+        { key: 'tgt', label: 'Average target', fmt: (e) => (e.tgt0 && e.tgt1 ? `${fmt.money(e.tgt0)} → ${fmt.money(e.tgt1)}` : '–') },
+      ], an, { sort: 'd' }) : el('div', { class: 'muted small', text: 'Changes in the average rating and target show here as they are noticed (each company is rechecked about weekly).' })));
+    }
+    if (gridD.children.length) main.append(gridD);
   }
 
   // ---------- peers ----------

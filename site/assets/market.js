@@ -1,17 +1,24 @@
 /* Market page: Fear & Greed, the major gauges, sector rotation, breadth, Treasury yields and industry groups. */
 PW.boot('market.html', async (main) => {
   const { el, fmt, isNum, signed } = PW;
-  const [S, M, fg] = await Promise.all([PW.screener(), PW.json('market.json'), PW.optional('feargreed.json')]);
+  const [S, M, fg, cal] = await Promise.all([PW.screener(), PW.json('market.json'), PW.optional('feargreed.json'), PW.optional('calendar.json')]);
   PF.prime(S);
   main.replaceChildren(el('div', { class: 'page-head' }, el('div', null, el('h1', { text: 'Market' }),
-    el('div', { class: 'sub', text: `As of the ${fmt.dateLong(M.asof)} close` }))));
+    el('div', { class: 'sub', text: `As of the ${fmt.dateLong(M.asof)} close` })),
+  el('div', { class: 'row' }, ['Findings', 'Fear & Greed', 'Markets', 'Sectors', 'Breadth', 'Rates', 'Economy', 'Earnings season', 'Valuations', 'Industries'].map((x) =>
+    el('a', { class: 'chip', href: '#' + x.toLowerCase().replace(/[^a-z]+/g, '-'), text: x })))));
   const notes = [];
+  const anchor = (id) => el('a', { id, style: { position: 'relative', top: '-70px', display: 'block' } });
+  main.append(anchor('findings'), marketFindings());
+  main.append(anchor('fear-greed'));
 
   // ---------- Fear & Greed ----------
   if (fg) {
     const card = el('section', { class: 'card' });
     const histBox = el('div');
     const after = el('div');
+    const zones = el('div');
+    let fgRange = '252';
     card.append(el('div', { class: 'card-head' }, el('h2', { text: 'Fear & Greed Index' }),
       el('span', { class: 'muted small' }, 'From CNN, updated ', fg.time ? new Date(fg.time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : fg.fetched,
         fg.stale ? el('span', { class: 'pill warn', style: { marginLeft: '6px' }, text: 'Could not refresh; showing the last reading' }) : null)),
@@ -21,13 +28,27 @@ PW.boot('market.html', async (main) => {
           el('div', { class: 'fg-key', text: '0-25 extreme fear · 25-45 fear · 45-55 neutral · 55-75 greed · 75-100 extreme greed' }),
           el('div', { class: 'fg-prev' }, [['close', 'Last close'], ['1_week', 'Week ago'], ['1_month', 'Month ago'], ['1_year', 'Year ago']].map(([k, l]) =>
             el('div', null, el('div', { class: 'muted small', text: l }), el('div', { class: 'v', text: fmt.num(fg.previous[k], 0) }))))),
-        el('div', null, histBox, after)));
+        el('div', null, el('div', { class: 'row', style: { justifyContent: 'flex-end', marginBottom: '4px' } }, PW.seg([['63', '3M'], ['126', '6M'], ['252', '1Y'], ['all', 'All']], fgRange, (x) => { fgRange = x; drawFg(); })),
+          histBox, zones, after)));
     main.append(card);
-    PW.drawn(() => PW.lineChart(histBox, {
-      x: fg.history.map((h) => h[0]), height: 230, yMin: 0, yMax: 100, ticks: 4, yFmt: (v) => fmt.num(v, 0),
-      series: [{ name: 'Fear & Greed', values: fg.history.map((h) => h[1]), color: PW.css('--series-1') }],
-      label: 'Fear and Greed history',
-    }));
+    PW.drawn(drawFg);
+    function drawFg() {
+      const hist = fgRange === 'all' ? fg.history : fg.history.slice(-(+fgRange));
+      PW.lineChart(histBox, {
+        x: hist.map((h) => h[0]), height: 230, yMin: 0, yMax: 100, ticks: 4, yFmt: (v) => fmt.num(v, 0),
+        series: [{ name: 'Fear & Greed', values: hist.map((h) => h[1]), color: PW.css('--series-1') }],
+        label: 'Fear and Greed history',
+      });
+      const bands = [['Extreme fear', 0, 25], ['Fear', 25, 45], ['Neutral', 45, 55], ['Greed', 55, 75], ['Extreme greed', 75, 101]];
+      const share = bands.map(([n, a, b]) => [n, (hist.filter((h) => h[1] >= a && h[1] < b).length / (hist.length || 1)) * 100]);
+      const zoneOf = (x) => bands.findIndex(([, a, b]) => x >= a && x < b);
+      const cur = zoneOf(fg.score);
+      let streak = 0;
+      for (let i = fg.history.length - 1; i >= 0 && zoneOf(fg.history[i][1]) === cur; i--) streak++;
+      zones.replaceChildren(el('div', { class: 'small', style: { marginTop: '6px' } },
+        el('b', { text: `${streak} reading${streak === 1 ? '' : 's'} in a row in ${bands[cur][0].toLowerCase()}. ` }),
+        'Time spent in each zone over this range: ', share.map(([n, x], i) => el('span', { style: { marginRight: '10px' } }, `${n} ${fmt.pct(x, 0)}${i < share.length - 1 ? '' : ''}`))));
+    }
     // what the S&P 500 did after similar readings (only the history we have)
     const spy = M.spy, ix = new Map(spy.dates.map((d, i) => [d, i]));
     const band = fg.score <= 25 ? [0, 25] : fg.score < 45 ? [25, 45] : fg.score <= 55 ? [45, 55] : fg.score < 75 ? [55, 75] : [75, 101];
@@ -65,6 +86,7 @@ PW.boot('market.html', async (main) => {
       fg.parts.map((p) => `${p.name} ${fmt.num(p.score, 0)} (${p.rating})`).join(', ') + '.');
   }
 
+  main.append(anchor('markets'));
   // ---------- gauges ----------
   const gcard = el('section', { class: 'card section' }, el('h2', { text: 'Markets' }));
   const gt = el('div', { class: 'tiles' });
@@ -79,6 +101,7 @@ PW.boot('market.html', async (main) => {
   main.append(gcard);
   notes.push('Markets today: ' + M.gauges.map((g) => `${g.name} ${fmt.signedPct(g.chg)}`).join(', ') + '.');
 
+  main.append(anchor('sectors'));
   // ---------- sectors and rotation ----------
   const grid = el('div', { class: 'grid cols-2 section' });
   let sp = 'pm';
@@ -100,6 +123,7 @@ PW.boot('market.html', async (main) => {
   PW.drawn(() => drawRotation(rotBox, M.sectors));
   notes.push('Sector ETFs 1 month: ' + M.sectors.map((s) => `${s.name} ${fmt.signedPct(s.pm, 1)}`).join(', ') + '.');
 
+  main.append(anchor('breadth'));
   // ---------- breadth ----------
   const b = M.breadth;
   const bgrid = el('div', { class: 'grid cols-2 section' });
@@ -131,6 +155,7 @@ PW.boot('market.html', async (main) => {
     notes.push(`S&P 500 breadth: ${fmt.pct(d.above50[l], 0)} above 50-day, ${fmt.pct(d.above200[l], 0)} above 200-day; ${d.highs[l]} new highs, ${d.lows[l]} new lows today.`);
   }
 
+  main.append(anchor('rates'));
   // ---------- yields ----------
   const ygrid = el('div', { class: 'grid cols-2 section' });
   const curveBox = el('div'), spreadBox = el('div');
@@ -154,6 +179,96 @@ PW.boot('market.html', async (main) => {
     notes.push(`Yields: 2-year ${fmt.num(lastOf('DGS2'), 2)}%, 10-year ${fmt.num(lastOf('DGS10'), 2)}%, 10y minus 2y ${fmt.num(lastOf('T10Y2Y'), 2)}, fed funds ${fmt.num(lastOf('DFF'), 2)}%, high-yield spread ${fmt.num(lastOf('BAMLH0A0HYM2'), 2)}.`);
   }
 
+  // ---------- the economy ----------
+  main.append(anchor('economy'));
+  if (M.economy && M.economy.length) {
+    const ecoGrid = el('div', { class: 'findings' });
+    main.append(el('section', { class: 'section' }, el('div', { class: 'card-head' }, el('h2', { text: 'The economy' }),
+      el('span', { class: 'muted small', text: 'Official data from FRED (BLS, BEA, Freddie Mac, University of Michigan). Monthly unless noted.' })), ecoGrid));
+    M.economy.forEach((e) => {
+      const pts = e.points.slice(-72);
+      const last = pts[pts.length - 1], prev = pts[pts.length - 2];
+      const yearAgo = e.points.filter((x) => x[0] <= PW.addDays(last[0], -360)).pop();
+      const host = el('div');
+      const unit = (x) => (e.unit === '%' ? fmt.num(x, 1) + '%' : e.unit === 'K' ? fmt.num(x, 0) + 'K' : fmt.num(x, 1));
+      ecoGrid.append(el('article', { class: 'finding' }, el('div', { class: 'card-head' }, el('h3', { text: e.name }), el('span', { class: 'muted small', text: fmt.date(last[0], { month: 'short', year: 'numeric' }) })),
+        el('div', { class: 'kpi-row' }, el('div', null, el('div', { class: 'k', text: 'Latest' }), el('div', { class: 'v', text: unit(last[1]) })),
+          prev ? el('div', null, el('div', { class: 'k', text: 'Before' }), el('div', { class: 'v', text: unit(prev[1]) })) : null,
+          yearAgo ? el('div', null, el('div', { class: 'k', text: 'A year ago' }), el('div', { class: 'v', text: unit(yearAgo[1]) })) : null),
+        el('p', { class: 'how', text: e.about }), host));
+      PW.drawn(() => PW.lineChart(host, { x: pts.map((x) => x[0]), height: 150, ticks: 3, yWidth: 48, zero: e.id === 'PAYEMS',
+        yFmt: (x) => (e.unit === '%' ? fmt.num(x, 1) + '%' : fmt.num(x, 0)), tipFmt: unit, series: [{ name: e.name, values: pts.map((x) => x[1]), color: PW.css('--series-1') }] }));
+      notes.push(`${e.name}: ${unit(last[1])} (${last[0]}), before ${prev ? unit(prev[1]) : '–'}, a year ago ${yearAgo ? unit(yearAgo[1]) : '–'}.`);
+    });
+  }
+
+  // ---------- earnings season ----------
+  main.append(anchor('earnings-season'));
+  if (cal && cal.results && cal.results.length) {
+    let scope = 'sp';
+    const box = el('div');
+    main.append(el('section', { class: 'card section' }, el('div', { class: 'card-head' }, el('h2', { text: 'Earnings season scoreboard' }),
+      el('div', { class: 'row' }, el('span', { class: 'muted small', text: 'Reports over the last 75 days with an analyst estimate' }),
+        PW.seg([['sp', 'S&P 500'], ['big', 'Over $2B'], ['all', 'All']], scope, (x) => { scope = x; drawSeason(); }))), box));
+    function drawSeason() {
+      const rows = cal.results.map(([s, d, w, eps, est, surprise, move]) => ({ s, d, eps, est, surprise, move, r: S.by[s] }))
+        .filter((x) => x.r && isNum(x.surprise) && Math.abs(x.surprise) < 500 && (scope === 'all' || (scope === 'sp' ? (x.r.idx || '').includes('S') : x.r.mcap >= 2e9)));
+      const beat = rows.filter((x) => x.surprise > 0), miss = rows.filter((x) => x.surprise < 0);
+      const med = (a) => { const b = a.filter(isNum).sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : null; };
+      const bySec = new Map();
+      rows.forEach((x) => { const k = x.r.sec || 'Other'; const g = bySec.get(k) || []; g.push(x); bySec.set(k, g); });
+      const secRows = [...bySec.entries()].map(([name, g]) => ({ name, n: g.length, beat: (g.filter((x) => x.surprise > 0).length / g.length) * 100,
+        surprise: med(g.map((x) => x.surprise)), move: med(g.map((x) => x.move)), up: (g.filter((x) => x.move > 0).length / (g.filter((x) => isNum(x.move)).length || 1)) * 100 }));
+      box.replaceChildren(
+        el('div', { class: 'kpi-row', style: { marginBottom: '12px' } },
+          el('div', null, el('div', { class: 'k', text: 'Reports' }), el('div', { class: 'v', text: fmt.int(rows.length) })),
+          el('div', null, el('div', { class: 'k', text: 'Beat estimates' }), el('div', { class: 'v', text: fmt.pct((beat.length / (rows.length || 1)) * 100, 0) })),
+          el('div', null, el('div', { class: 'k', text: 'Median surprise' }), el('div', { class: 'v', text: fmt.signedPct(med(rows.map((x) => x.surprise)), 1) })),
+          el('div', null, el('div', { class: 'k', text: 'Median move on a beat' }), el('div', { class: 'v' }, signed(med(beat.map((x) => x.move)), fmt.signedPct, 1))),
+          el('div', null, el('div', { class: 'k', text: 'Median move on a miss' }), el('div', { class: 'v' }, signed(med(miss.map((x) => x.move)), fmt.signedPct, 1)))),
+        el('div', { class: 'grid cols-2' },
+          el('div', null, el('h3', { style: { marginBottom: '6px' }, text: 'By sector' }), PW.table([
+            { key: 'name', label: 'Sector' }, { key: 'n', label: 'Reports', num: true },
+            { key: 'beat', label: 'Beat', num: true, fmt: (g) => fmt.pct(g.beat, 0) },
+            { key: 'surprise', label: 'Median surprise', num: true, fmt: (g) => signed(g.surprise, fmt.signedPct, 1) },
+            { key: 'move', label: 'Median move', num: true, fmt: (g) => signed(g.move, fmt.signedPct, 1) },
+            { key: 'up', label: 'Rose after', num: true, fmt: (g) => fmt.pct(g.up, 0) },
+          ], secRows, { sort: 'n' })),
+          el('div', null, el('h3', { style: { marginBottom: '6px' }, text: 'Biggest reactions' }), PW.table([
+            { key: 'd', label: 'Date', fmt: (x) => fmt.date(x.d) }, { key: 's', label: 'Stock', fmt: (x) => PW.tickerLink(x.s) },
+            { key: 'surprise', label: 'Surprise', num: true, fmt: (x) => signed(x.surprise, fmt.signedPct, 1) },
+            { key: 'move', label: 'Move', num: true, sort: (x) => Math.abs(x.move || 0), fmt: (x) => signed(x.move, fmt.signedPct, 1) },
+          ], rows.filter((x) => isNum(x.move)), { sort: 'move', limit: 15 }))));
+      notes.push(`Earnings season (${scope}): ${rows.length} reports, ${fmt.pct((beat.length / (rows.length || 1)) * 100, 0)} beat; median move on a beat ${fmt.signedPct(med(beat.map((x) => x.move)), 1)}, on a miss ${fmt.signedPct(med(miss.map((x) => x.move)), 1)}.`);
+    }
+    drawSeason();
+  }
+
+  // ---------- sector valuations ----------
+  main.append(anchor('valuations'));
+  {
+    const med = (a) => { const b = a.filter(isNum).sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : null; };
+    const pool = S.rows.filter((r) => r.type === 'stock' && r.mcap >= 1e9 && r.sec);
+    const mk = (name, rows) => ({ name, n: rows.length, pe: med(rows.map((r) => (r.pe > 0 ? r.pe : null))), fpe: med(rows.map((r) => (r.fpe > 0 ? r.fpe : null))),
+      ps: med(rows.map((r) => r.ps)), ev: med(rows.map((r) => (r.evebitda > 0 ? r.evebitda : null))), npm: med(rows.map((r) => r.npm)), revg: med(rows.map((r) => r.revg)),
+      divy: med(rows.map((r) => r.divy || 0)), ytd: med(rows.map((r) => r.pytd)), rsi: med(rows.map((r) => r.rsi)) });
+    const secs = [...new Set(pool.map((r) => r.sec))].map((sec) => mk(sec, pool.filter((r) => r.sec === sec)));
+    const sp = mk('S&P 500 members', pool.filter((r) => (r.idx || '').includes('S')));
+    const n1 = (x) => fmt.num(x, 1);
+    main.append(el('section', { class: 'card section' }, el('div', { class: 'card-head' }, el('h2', { text: 'Sector valuations' }),
+      el('span', { class: 'muted small', text: 'Medians across stocks over $1B in each sector; P/E and EV/EBITDA count profitable companies only' })),
+    PW.table([
+      { key: 'name', label: 'Sector', fmt: (x) => (x.name === sp.name ? el('b', { text: x.name }) : el('a', { href: 'screener.html#f=' + encodeURIComponent('sec:' + x.name) + '&v=valuation', text: x.name })) },
+      { key: 'n', label: 'Stocks', num: true }, { key: 'pe', label: 'P/E', num: true, fmt: (x) => n1(x.pe) }, { key: 'fpe', label: 'Fwd P/E', num: true, fmt: (x) => n1(x.fpe) },
+      { key: 'ps', label: 'P/S', num: true, fmt: (x) => n1(x.ps) }, { key: 'ev', label: 'EV/EBITDA', num: true, fmt: (x) => n1(x.ev) },
+      { key: 'npm', label: 'Net margin', num: true, fmt: (x) => fmt.pct(x.npm, 1) }, { key: 'revg', label: 'Sales growth', num: true, fmt: (x) => signed(x.revg, fmt.signedPct, 1) },
+      { key: 'divy', label: 'Dividend', num: true, fmt: (x) => fmt.pct(x.divy, 2) }, { key: 'ytd', label: 'YTD', num: true, fmt: (x) => signed(x.ytd, fmt.signedPct, 1) },
+      { key: 'rsi', label: 'RSI', num: true, fmt: (x) => fmt.num(x.rsi, 0) },
+    ], secs.concat([sp]), { sort: 'fpe', asc: true })));
+    notes.push('Sector median forward P/E: ' + secs.map((x) => `${x.name} ${n1(x.fpe)}`).join(', ') + `; S&P 500 members ${n1(sp.fpe)}.`);
+  }
+
+  main.append(anchor('industries'));
   // ---------- industry groups ----------
   const groups = new Map();
   S.rows.filter((r) => r.type === 'stock' && r.mcap > 3e8 && r.ind).forEach((r) => {
@@ -178,6 +293,60 @@ PW.boot('market.html', async (main) => {
 
   PW.claude.page = () => 'I am on the Market page.\n' + notes.join('\n');
   PF.setMarket && notes.length && PF.setMarket(notes.slice(0, 2).join(' '));
+
+  // ---------- findings ----------
+  function marketFindings() {
+    const items = [];
+    const secs = M.sectors.filter((x) => isNum(x.pm)).sort((a, b) => b.pm - a.pm);
+    if (secs.length) {
+      const top = secs[0], bot = secs[secs.length - 1], spyR = S.by.SPY ? S.by.SPY.pm : null;
+      items.push({
+        title: `${bot.name} is the weakest sector this month (${fmt.signedPct(bot.pm, 1)}); ${top.name} the strongest (${fmt.signedPct(top.pm, 1)})`,
+        text: `Over the last 21 trading days the S&P 500 (SPY) moved ${fmt.signedPct(spyR, 1)}. ${secs.filter((x) => isNum(spyR) && x.pm > spyR).length} of ${secs.length} sectors beat it.`,
+        how: 'One-month change of each Select Sector SPDR ETF (XLK, XLF, …), close to close.',
+        draw: (host) => PW.columns(host, secs.map((x) => ({ label: x.etf, value: x.pm })), { fmt: (x) => fmt.num(x, 0) + '%', tipFmt: (x) => fmt.signedPct(x, 1), name: '1 month' }),
+      });
+    }
+    const b = M.breadth.sp500, a50 = b.above50;
+    if (a50 && a50.length) {
+      const now = a50[a50.length - 1];
+      let since = null;
+      for (let i = a50.length - 2; i >= 0; i--) if (isNum(a50[i]) && a50[i] <= now) { since = M.breadth.dates[i]; break; }
+      items.push({
+        title: `${fmt.pct(now, 0)} of S&P 500 stocks are above their 50-day average` + (since ? `, the fewest since ${fmt.date(since, { month: 'short', day: 'numeric', year: 'numeric' })}` : ', the fewest in the past year'),
+        text: `Above the 200-day average: ${fmt.pct(b.above200[b.above200.length - 1], 0)}. Readings under 20% have tended to come near short-term lows; over 80% shows a broad, strong market.`,
+        how: 'For each S&P 500 member, today’s close against the average of its last 50 closes, counted each day for a year.',
+        draw: (host) => PW.lineChart(host, { x: M.breadth.dates, height: 150, yMin: 0, yMax: 100, ticks: 2, legend: false, yFmt: (x) => fmt.num(x, 0) + '%', series: [{ name: 'Above 50-day', values: a50, color: PW.css('--series-1') }] }),
+      });
+    }
+    if (fg && fg.history.length) {
+      const zone = (x) => (x < 25 ? 'extreme fear' : x < 45 ? 'fear' : x <= 55 ? 'neutral' : x < 75 ? 'greed' : 'extreme greed');
+      const fear = fg.score < 45;
+      let n = 0;
+      for (let i = fg.history.length - 1; i >= 0 && (fg.history[i][1] < 45) === fear; i--) n++;
+      const last = fg.history.slice(-90);
+      items.push({
+        title: `Fear & Greed has been ${fear ? 'below 45 (fear)' : 'at 45 or above'} for ${n} reading${n === 1 ? '' : 's'}`,
+        text: `It reads ${fmt.num(fg.score, 0)} (${zone(fg.score)}), against ${fmt.num(fg.previous['1_month'], 0)} a month ago and ${fmt.num(fg.previous['1_year'], 0)} a year ago. The weakest part is ${fg.parts.slice().sort((a, b2) => a.score - b2.score)[0].name.toLowerCase()}.`,
+        how: 'CNN’s daily index readings, counted back from today while they stay on the same side of 45.',
+        draw: (host) => PW.lineChart(host, { x: last.map((h) => h[0]), height: 150, yMin: 0, yMax: 100, ticks: 2, legend: false, yFmt: (x) => fmt.num(x, 0), series: [{ name: 'Fear & Greed', values: last.map((h) => h[1]), color: PW.css('--series-2') }] }),
+      });
+    }
+    const spread = M.fred.T10Y2Y;
+    if (spread && spread.length) {
+      const now = spread[spread.length - 1];
+      const yr = spread.filter((x) => x[0] <= PW.addDays(now[0], -365)).pop();
+      const pts = spread.slice(-500);
+      items.push({
+        title: `The 10-year yields ${now[1] >= 0 ? fmt.num(now[1], 2) + ' points more' : fmt.num(-now[1], 2) + ' points less'} than the 2-year` + (now[1] < 0 ? ' (inverted)' : ''),
+        text: `A year ago the gap was ${yr ? fmt.num(yr[1], 2) : '–'} points. A positive gap is normal; an inverted curve has preceded past recessions, and the return to positive often comes as the Fed cuts.`,
+        how: 'FRED series T10Y2Y: 10-year minus 2-year Treasury yield, daily.',
+        draw: (host) => PW.lineChart(host, { x: pts.map((x) => x[0]), height: 150, ticks: 3, zero: true, legend: false, yFmt: (x) => fmt.num(x, 1), tipFmt: (x) => fmt.num(x, 2) + ' pts', series: [{ name: '10y minus 2y', values: pts.map((x) => x[1]), color: PW.css('--series-3') }] }),
+      });
+    }
+    notes.push('Findings: ' + items.map((x) => x.title).join('; ') + '.');
+    return el('section', null, el('div', { class: 'card-head' }, el('h2', { text: 'What stands out' }), el('span', { class: 'muted small', text: 'Worked out in your browser from the data below' })), PW.findings(items));
+  }
 
   // ---------- drawing helpers ----------
   function drawRotation(host, sectors) {

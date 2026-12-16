@@ -1,20 +1,28 @@
 # Portfolio Watch
 
-A personal, Finviz-style market site built around my own portfolio. A Python job runs on GitHub
-Actions after every US market close, pulls free market data, and publishes a static site on GitHub
-Pages. My holdings never touch this repository: the site keeps them in the browser's local storage.
+[![tests](https://github.com/akroeger2004/portfolio-watch/actions/workflows/tests.yml/badge.svg)](https://github.com/akroeger2004/portfolio-watch/actions/workflows/tests.yml)
+[![nightly](https://github.com/akroeger2004/portfolio-watch/actions/workflows/nightly.yml/badge.svg)](https://github.com/akroeger2004/portfolio-watch/actions/workflows/nightly.yml)
+
+A personal, Finviz-style market site built around my own portfolio: **https://akroeger2004.github.io/portfolio-watch/**
+
+A Python job runs on GitHub Actions after every US market close, pulls free market data, keeps a
+daily history, opens a market report issue, and publishes a static site on GitHub Pages. My holdings
+never touch this repository: the site keeps them in the browser's local storage. The site installs as
+an app (desktop or phone) and opens offline with the last data it loaded.
 
 ## Pages
 
 | Page | What it shows |
 |---|---|
-| **Portfolio** (`index.html`) | Holdings with value, day change, cost, gain, 52-week range, RSI and trend; totals against cost and against money deposited; what the ETFs actually hold ("look-through"), by company and sector; a holdings heatmap; the current holdings' past year against the S&P 500 (return, volatility, worst drop, beta); rule-based checks (concentration, sector weight, ETF overlap, unrealized losses for tax-loss harvesting, downtrends, analyst targets, market mood); and what is coming up, with how much the holdings usually move on those days. |
-| **Screener** | About 8,800 US stocks and liquid ETFs with Finviz-style filters (descriptive, fundamental, technical), seven views, sixteen one-click signals (top gainers, unusual volume, new highs, oversold, golden cross, gap up, earnings this week, ...), sortable columns, saved screens and CSV export. The whole screen lives in the URL. |
-| **Map** | Treemap heatmaps of the S&P 500, Nasdaq-100, all stocks over $10B, ETFs, or what you own, sized by market value and colored by the change over 1 day to 1 year. |
-| **Market** | CNN's Fear & Greed Index with its seven parts and history, plus what the S&P 500 did after past readings in the same zone; indices, futures, VIX, yields, dollar, commodities and crypto; sector performance and a relative-rotation chart; market breadth (share above 50/200-day averages, new highs and lows); the Treasury yield curve and credit spreads; industry groups. |
-| **Calendar** | CPI, jobs, PPI and Fed decision dates, each with how the current holdings moved on past release days; earnings for every company you own directly or through your ETFs, with each one's typical move in dollars for you; all earnings for the next two weeks. |
-| **Insiders** | Open-market insider buys and sales (SEC Form 4, via Yahoo), cluster buys, the largest trades. |
-| **Stock** (`stock.html?t=NVDA`) | TradingView chart, a Finviz-style snapshot, two years of closes with averages and earnings, moves on earnings and economic release days, earnings history with surprises, insider trades, ETF holdings and sectors, peers, and the position in your portfolio. |
+| **Portfolio** (`index.html`) | Holdings (value, day change, cost, gain, 52-week range, RSI, trend, earnings, sparkline); totals against cost and against money deposited; a watchlist; a deposit calculator (keep the mix, move toward targets without selling, or pick amounts; any stock or ETF by sector list, stock list or search; shares to buy, new weights, average cost, beta, volatility, dividends and look-through before and after); rule-based checks; what the ETFs really hold, by company and sector; a holdings heatmap; findings worked out from your holdings (what explains your gain or loss, concentration, risk, best and worst days); performance since you started investing (or 1M to 2Y) against the S&P 500; what is coming up and how much your holdings usually move on those days. |
+| **Today** | The market's day, your holdings and watchlist with what is worth knowing about each, the biggest moves and unusual volume, sectors, new highs and lows, analyst rating and target changes, earnings just reported, the next three days, new listings and delistings, and the status of every data source. |
+| **Screener** | About 8,800 US stocks and liquid ETFs. Finviz-style filters (descriptive, fundamental, technical), a min/max range on any number, sixteen one-click signals, nine views including dividends, a chart grid and your own columns, stars for the watchlist, ticks to compare, saved screens, CSV export and an "Ask Claude about these" button. The whole screen lives in the URL. |
+| **Map** | Treemaps of the S&P 500, Nasdaq-100, stocks over $10B, $2B–$10B, ETFs, what is inside a fund, or what you own. Size by market value, dollar volume or equally; color by change or by change against the S&P 500, from 1 day to 1 year. Click a sector to zoom into its industries; hover for a six-month chart. |
+| **Market** | Findings, CNN's Fear & Greed Index (its seven parts, history, time in each zone, what the S&P 500 did after similar readings), indices and futures, sector performance and rotation, breadth, Treasury yields and credit, the economy (inflation, jobs, GDP, retail sales, sentiment, mortgage rates), an earnings season scoreboard, sector valuations and industry groups. |
+| **Calendar** | A list or a month grid of economic releases, earnings (with your typical dollar swing), earnings results (beat or miss and the move), your dividends (ex-dates, payments, yearly income) and IPOs. |
+| **Insiders** | Open-market insider buys and sales by role and size, cluster buys, net buying by sector, and one company's insider trades on its price chart, with links to the SEC filings. |
+| **Compare** | Up to eight stocks or ETFs: performance from a common start, return and risk, how closely they move together, and the key numbers side by side. |
+| **Stock** (`stock.html?t=NVDA`) | TradingView chart, a Finviz-style snapshot, two years of closes with averages and earnings, moves on earnings and economic release days, earnings history, dividends, analyst changes, insider trades, ETF holdings and sectors, peers, and your stake. |
 
 Every page has an **Ask Claude** button: it copies a summary of your portfolio and the page you are
 on, then opens claude.ai so you can paste it and ask a question. No API key is involved.
@@ -24,40 +32,67 @@ on, then opens claude.ai so you can paste it and ask a question. No API key is i
 All free, no keys. Several are the JSON feeds the sources' own pages use rather than supported
 APIs, so the pipeline treats a failed source as normal: it keeps the previous data and says so.
 
-| Data | Source |
-|---|---|
-| Stock list, sectors, industries | Nasdaq screener download |
-| ETF list | Nasdaq Trader symbol directory |
-| Quotes, valuation, 52-week range, earnings date | Yahoo Finance quote endpoint (batched) |
-| Two years of daily closes | Yahoo Finance spark endpoint (20 symbols per request) |
-| Fundamentals, ETF holdings, insider trades | Yahoo Finance quoteSummary, about 2,000 symbols a night so each refreshes about weekly |
-| S&P 500 members and weights | State Street's daily SPY holdings file |
-| Nasdaq-100 members | Nasdaq (weights approximated from market caps) |
-| Earnings dates, past and upcoming | Nasdaq earnings calendar, kept for two years |
-| CPI, jobs report and PPI dates | BLS release archive and schedule |
-| Fed meeting dates | Federal Reserve FOMC calendar |
-| Treasury yields, credit spread, fed funds | FRED |
-| Fear & Greed Index | CNN's data feed |
+| Data | Source | Format |
+|---|---|---|
+| Stock list, sectors, industries | Nasdaq screener download | JSON |
+| ETF list | Nasdaq Trader symbol directory | pipe-delimited text |
+| Quotes, valuation, 52-week range, earnings date, dividend rate | Yahoo Finance quote endpoint (batched) | JSON |
+| Two years of daily closes | Yahoo Finance spark endpoint (20 symbols per request) | JSON |
+| Fundamentals, ETF holdings, insider trades, analyst rating and target | Yahoo Finance quoteSummary, about 2,000 symbols a night so each refreshes about weekly | JSON |
+| S&P 500 members and weights | State Street's daily SPY holdings file | Excel |
+| Nasdaq-100 members | Nasdaq (weights approximated from market caps) | JSON |
+| Earnings dates and results, past and upcoming | Nasdaq earnings calendar, kept for two years | JSON |
+| Dividend ex-dates and amounts | Nasdaq dividend calendar, kept for 400 days | JSON |
+| IPOs | Nasdaq IPO calendar | JSON |
+| CPI, jobs report and PPI dates | BLS release archive and schedule | HTML |
+| Fed meeting dates | Federal Reserve FOMC calendar | HTML |
+| Treasury yields, credit spread, fed funds, and ten economic series | FRED | CSV |
+| Fear & Greed Index | CNN's data feed | JSON |
 
 ## How it runs
 
-`.github/workflows/nightly.yml` runs on weekdays after the close (about 15 minutes):
+`.github/workflows/nightly.yml` runs on weekdays after the close, with a backup run later in the
+evening that only works if the first did not finish (GitHub sometimes drops scheduled runs):
 
-1. Loads `state/` from the `state` branch: the fundamentals, earnings dates and insider trades that are
-   built up over many runs.
-2. `python -m pw.build` fetches everything, computes the technical fields (performance, RSI, moving
-   averages, volatility, beta, crosses, breadth, rotation) and writes `site/data/`.
-3. Pushes `state/` back to the `state` branch as a single commit (replaced each run, so the repository
-   does not grow).
+1. Loads `state/` from the `state` branch: fundamentals, calendars, insider trades, change logs and
+   the daily snapshots that are built up over many runs.
+2. `python -m pw.build --issue` fetches everything, computes the technical fields (performance, RSI,
+   moving averages, volatility, beta, crosses, breadth, rotation), writes `site/data/`, writes today's
+   snapshot, and opens (or, on a second run the same day, updates) the issue "Market report <date>",
+   closing the previous one.
+3. Pushes `state/` back to the `state` branch as a single commit (replaced each run).
 4. Publishes `site/` to GitHub Pages (only when the repository variable `PAGES_ENABLED` is `true`).
 
 `site/data/` is never committed; it is built fresh each night.
 
+### Daily history and change logs
+
+Each run writes `state/snapshots/<date>.csv.gz`, one row per symbol with: `t` (ticker), `type`
+(stock or etf), `price` (USD), `chg` (percent change on the day), `mcap` (market cap or fund assets,
+USD), `pe`, `fpe` (trailing and forward P/E), `rec` (average analyst rating, 1 strong buy to 5 sell),
+`recn` (number of analysts), `target` (average price target, USD), `shortf` (short interest, percent of
+float), `rsi` (14-day RSI), `h52` (percent from the 52-week high), `divy` (dividend yield, percent),
+`sec` (sector) and `n` (name). A second run on the same day replaces that day's file. Snapshots are
+kept for 400 days.
+
+- **Listings:** stocks in today's snapshot and not the previous one are logged as new (an IPO when the
+  IPO year is this year); the reverse as gone. ETFs are left out because they enter and leave the
+  list as their volume crosses the cut-off.
+- **Analyst changes:** when a company's fundamentals are refreshed, a move of 0.05 or more in the
+  average rating, or 1% or more in the average target, is logged with the before and after values.
+
+### The daily report issue
+
+Move rule: a stock's move is its percent change from the previous close. The issue lists the five
+largest rises and falls among S&P 500 members, plus the indices, Fear & Greed, sectors, analyst
+changes, listings, earnings reported, the week ahead and any data source that failed. The repository
+is public, so the report covers the market only.
+
 ## Holdings and privacy
 
-Holdings are entered on the Portfolio page (typed in, or imported from a broker's positions CSV; account
-numbers are ignored) and saved in the browser's `localStorage`. **Backup** downloads them as a file and
-**Restore** loads that file on another device. The pipeline never sees them.
+Holdings, the watchlist, saved screens and settings are kept in the browser's `localStorage`.
+**Backup** downloads them as a file and **Restore** loads that file on another device. The pipeline
+never sees them.
 
 ## Running it locally
 
@@ -75,10 +110,13 @@ python tools/probe_sources.py                            # check every data sour
 | `pw/net.py` | HTTP session (browser-like), retries, Yahoo endpoints |
 | `pw/universe.py` | Stock and ETF lists, index members |
 | `pw/calc.py` | Indicators, breadth and rotation (pure functions, tested) |
-| `pw/fundamentals.py` | Rotating fundamentals, ETF holdings and insider trades |
-| `pw/calendars.py` | Earnings and economic release dates |
-| `pw/macro.py` | FRED series and the Fear & Greed Index |
+| `pw/fundamentals.py` | Rotating fundamentals, ETF holdings, insider trades, analyst change detection |
+| `pw/calendars.py` | Earnings, dividends, IPOs and economic release dates; earnings results with moves |
+| `pw/macro.py` | FRED yields and economic series, the Fear & Greed Index |
+| `pw/history.py` | Daily snapshots and the listing and analyst change logs |
+| `pw/report.py` | The daily GitHub issue |
 | `pw/build.py` | The nightly build |
-| `site/` | The static site: one HTML file per page, `assets/app.js` (shared UI and charts), `assets/pf.js` (portfolio math) and a script per page |
+| `site/` | The static site: one HTML file per page, `assets/app.js` (shared UI, charts, watchlist, stock picker), `assets/pf.js` (portfolio math), a script per page, `manifest.webmanifest`, `sw.js` (offline) and `icons/` |
+| `tests/` | pytest suite for the parsers, indicators, history logic and the report |
 
 For information only, not investment advice.

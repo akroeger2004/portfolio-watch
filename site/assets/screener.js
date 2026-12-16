@@ -24,6 +24,7 @@ PW.boot('screener.html', async (main) => {
     s200: ['vs SMA200', 'spct'], h52: ['From 52W high', 'spct'], l52: ['From 52W low', 'spct'], dd: ['From 2Y high', 'spct'],
     vol1m: ['Volatility', 'pct'], beta: ['Beta (1Y)', 'num'], beta5: ['Beta (5Y)', 'num'], gap: ['Gap', 'spct'], streak: ['Streak', 'streak'],
     earn: ['Earnings', 'date'], er: ['Expense ratio', 'pct3'], aum: ['Assets', 'big'], yld: ['Yield', 'pct'], ipo: ['IPO', 'text'], emp: ['Employees', 'int'],
+    divrate: ['Dividend $/yr', 'num'], exdiv: ['Ex-dividend', 'date2'], gc: ['Golden cross (days ago)', 'int'], dc: ['Death cross (days ago)', 'int'],
   };
   const TITLES = {
     relvol: 'Today’s volume divided by the 3-month average', peg: 'P/E divided by expected earnings growth', rsi: 'Under 30 oversold, over 70 overbought',
@@ -40,6 +41,17 @@ PW.boot('screener.html', async (main) => {
     performance: ['Performance', ['t', 'pw', 'pm', 'pq', 'ph', 'pytd', 'py', 'p2y', 'vol1m', 'beta', 'relvol', 'price', 'chg']],
     technical: ['Technical', ['t', 'beta', 'rsi', 's20', 's50', 's200', 'h52', 'l52', 'gap', 'streak', 'relvol', 'earn', 'price', 'chg']],
     etf: ['ETFs', ['t', 'n', 'ind', 'aum', 'er', 'yld', 'pm', 'pytd', 'py', 'avgvol', 'price', 'chg']],
+    dividends: ['Dividends', ['t', 'n', 'sec', 'divy', 'divrate', 'exdiv', 'payout', 'pe', 'epsg', 'py', 'price', 'chg']],
+    charts: ['Charts', ['t', 'n', 'price', 'chg']],
+    custom: ['My columns', ['t', 'n', 'mcap', 'pe', 'fpe', 'revg', 'npm', 'pytd', 'rsi', 'upside', 'price', 'chg']],
+  };
+
+  try { const c = JSON.parse(localStorage.getItem('pw.cols')); if (Array.isArray(c) && c.length) VIEWS.custom[1] = c.filter((k) => C[k]); } catch (e) { /* default columns */ }
+  const NUMERIC = Object.keys(C).filter((k) => ['big', 'bigv', 'price', 'spct', 'pct', 'pct3', 'num', 'num1', 'int', 'streak'].includes(C[k][1]));
+  const parseAmount = (t) => {  // '2B', '500m', '12.5', '-5%' -> number
+    const m = String(t || '').trim().replace(/[$,%\s]/g, '').match(/^(-?\d*\.?\d+)([kmbt])?$/i);
+    if (!m) return null;
+    return parseFloat(m[1]) * ({ k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[(m[2] || '').toLowerCase()] || 1);
   };
 
   // ---------- filters ----------
@@ -74,6 +86,8 @@ PW.boot('screener.html', async (main) => {
       ['avgvol', 'Average volume', over('avgvol', [50e3, 100e3, 500e3, 1e6, 5e6], (x) => fmt.big(x)).concat(under('avgvol', [100e3, 500e3], (x) => fmt.big(x)))],
       ['relvol', 'Relative volume', over('relvol', [1.5, 2, 3, 5]).concat(under('relvol', [0.5, 1]))],
       ['divy', 'Dividend yield', [['none', 'None', (r) => !r.divy], ['pos', 'Positive', gt('divy', 0)]].concat(over('divy', [1, 2, 3, 4, 5, 8], pc))],
+      ['exdiv', 'Ex-dividend date', [['week', 'Next 7 days', (r) => r.exdiv && daysTo(r.exdiv) >= 0 && daysTo(r.exdiv) <= 7],
+        ['2weeks', 'Next 14 days', (r) => r.exdiv && daysTo(r.exdiv) >= 0 && daysTo(r.exdiv) <= 14], ['month', 'Next 30 days', (r) => r.exdiv && daysTo(r.exdiv) >= 0 && daysTo(r.exdiv) <= 30]]],
       ['earn', 'Earnings date', [['today', 'Today', (r) => daysTo(r.earn) === 0], ['tomorrow', 'Tomorrow', (r) => daysTo(r.earn) === 1],
         ['week', 'Next 7 days', (r) => r.earn && daysTo(r.earn) >= 0 && daysTo(r.earn) <= 7], ['2weeks', 'Next 14 days', (r) => r.earn && daysTo(r.earn) >= 0 && daysTo(r.earn) <= 14],
         ['month', 'Next 30 days', (r) => r.earn && daysTo(r.earn) >= 0 && daysTo(r.earn) <= 30]]],
@@ -150,7 +164,8 @@ PW.boot('screener.html', async (main) => {
   ];
 
   // ---------- state in the URL ----------
-  const st = { f: {}, v: 'overview', s: 'mcap', d: 'desc', q: '', p: 0, mine: false, sig: '' };
+  const st = { f: {}, v: 'overview', s: 'mcap', d: 'desc', q: '', p: 0, mine: false, sig: '', w: false, r: [] };
+  const picked = new Set();  // rows ticked for Compare
   function readHash() {
     const h = new URLSearchParams(location.hash.slice(1));
     st.f = {};
@@ -162,6 +177,9 @@ PW.boot('screener.html', async (main) => {
     st.p = +h.get('p') || 0;
     st.mine = h.get('mine') === '1';
     st.sig = h.get('sig') || '';
+    st.w = h.get('w') === '1';
+    st.r = (h.get('r') || '').split(';').filter(Boolean).map((x) => { const [k, lo, hi] = x.split(':'); return { k, lo: lo === '' ? null : +lo, hi: hi === '' ? null : +hi }; })
+      .filter((x) => C[x.k] && (isNum(x.lo) || isNum(x.hi)));
   }
   function writeHash() {
     const h = new URLSearchParams();
@@ -174,6 +192,8 @@ PW.boot('screener.html', async (main) => {
     if (st.p) h.set('p', st.p);
     if (st.mine) h.set('mine', '1');
     if (st.sig) h.set('sig', st.sig);
+    if (st.w) h.set('w', '1');
+    if (st.r.length) h.set('r', st.r.map((x) => `${x.k}:${isNum(x.lo) ? x.lo : ''}:${isNum(x.hi) ? x.hi : ''}`).join(';'));
     history.replaceState(null, '', '#' + h.toString());
   }
   readHash();
@@ -187,6 +207,12 @@ PW.boot('screener.html', async (main) => {
   const savedBox = el('div', { class: 'chips' });
   const search = el('input', { type: 'search', placeholder: 'Search ticker or company', value: st.q, style: { width: '220px' } });
   const mineBox = el('input', { type: 'checkbox', checked: st.mine });
+  const watchBox = el('input', { type: 'checkbox', checked: st.w });
+  const rangeField = el('select', { 'aria-label': 'Field for a range filter' }, NUMERIC.map((k) => el('option', { value: k, text: C[k][0] })));
+  const rangeLo = el('input', { type: 'text', placeholder: 'min', 'aria-label': 'Minimum', style: { width: '80px' } });
+  const rangeHi = el('input', { type: 'text', placeholder: 'max', 'aria-label': 'Maximum', style: { width: '80px' } });
+  const rangeChips = el('div', { class: 'chips' });
+  const compareBtn = el('button', { class: 'btn small', type: 'button', onclick: () => { if (picked.size) location.href = 'compare.html?t=' + [...picked].slice(0, 8).join(','); } }, 'Compare ticked');
   const groupTabs = el('div', { class: 'tabs' });
   const filtersBox = el('div', { class: 'filters' });
   const activeBox = el('div', { class: 'chips', style: { marginTop: '8px' } });
@@ -194,20 +220,59 @@ PW.boot('screener.html', async (main) => {
   main.append(el('section', { class: 'card' },
     el('div', { class: 'row', style: { marginBottom: '10px' } }, el('b', { text: 'Signals' }), signalsBox),
     el('div', { class: 'row', style: { marginBottom: '10px' } }, search,
-      el('label', { class: 'check' }, mineBox, 'Only my holdings'), el('span', { class: 'spacer' }),
+      el('label', { class: 'check' }, mineBox, 'Only my holdings'), el('label', { class: 'check' }, watchBox, 'Only my watchlist ★'), el('span', { class: 'spacer' }),
       el('button', { class: 'btn small', onclick: saveScreen }, 'Save screen'),
-      el('button', { class: 'btn small', onclick: () => { st.f = {}; st.sig = ''; st.q = ''; search.value = ''; st.p = 0; render(); } }, 'Reset')),
+      el('button', { class: 'btn small', onclick: () => { st.f = {}; st.r = []; st.sig = ''; st.q = ''; search.value = ''; st.p = 0; render(); } }, 'Reset')),
     groupTabs, filtersBox, activeBox,
+    el('div', { class: 'range-filter', style: { marginTop: '10px' } }, el('b', { text: 'Range on any number:' }), rangeField, rangeLo, 'to', rangeHi,
+      el('button', { class: 'btn small', type: 'button', onclick: addRange }, 'Add'), el('span', { class: 'muted small', text: 'Use K, M, B or T for big numbers (2B = $2 billion). Percent fields are in %.' })),
+    el('div', { style: { marginTop: '6px' } }, rangeChips),
     el('div', { class: 'row', style: { marginTop: '8px' } }, el('span', { class: 'muted small', text: 'Saved screens:' }), savedBox)));
   const viewTabs = el('div', { class: 'tabs' });
   const tableBox = el('div');
   const pager = el('div', { class: 'pager' });
   main.append(el('section', { class: 'card section' },
-    el('div', { class: 'row' }, viewTabs, el('span', { class: 'spacer' }), el('button', { class: 'btn small', onclick: exportCSV }, 'Export CSV')),
+    el('div', { class: 'row' }, viewTabs, el('span', { class: 'spacer' }),
+      el('button', { class: 'btn small', type: 'button', onclick: pickColumns }, 'My columns…'), compareBtn,
+      el('button', { class: 'btn small claude-btn', type: 'button', onclick: () => PW.ask() }, 'Ask Claude about these'),
+      el('button', { class: 'btn small', onclick: exportCSV }, 'Export CSV')),
     tableBox, pager));
 
   search.addEventListener('input', () => { st.q = search.value.trim(); st.p = 0; render(); });
   mineBox.addEventListener('change', () => { st.mine = mineBox.checked; st.p = 0; render(); });
+  watchBox.addEventListener('change', () => { st.w = watchBox.checked; st.p = 0; render(); });
+  function addRange() {
+    const lo = parseAmount(rangeLo.value), hi = parseAmount(rangeHi.value);
+    if (!isNum(lo) && !isNum(hi)) { PW.toast('Enter a minimum, a maximum, or both.'); return; }
+    st.r = st.r.filter((x) => x.k !== rangeField.value).concat([{ k: rangeField.value, lo, hi }]);
+    rangeLo.value = ''; rangeHi.value = ''; st.p = 0; render();
+  }
+  [rangeLo, rangeHi].forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') addRange(); }));
+  function pickColumns() {
+    const chosen = new Set(VIEWS.custom[1]);
+    const groups = [['Descriptive', ['t', 'n', 'sec', 'ind', 'ctry', 'exch', 'idx', 'mcap', 'price', 'chg', 'vol', 'avgvol', 'relvol', 'earn', 'exdiv', 'ipo', 'emp']],
+      ['Valuation', ['pe', 'fpe', 'peg', 'ps', 'pb', 'evebitda', 'eps', 'feps', 'divy', 'divrate', 'payout']],
+      ['Financial', ['gm', 'om', 'npm', 'roe', 'roa', 'de', 'cr', 'revg', 'epsg']],
+      ['Ownership and analysts', ['insown', 'instown', 'shortf', 'rec', 'recn', 'target', 'upside']],
+      ['Performance', ['pw', 'pm', 'pq', 'ph', 'pytd', 'py', 'p2y']],
+      ['Technical', ['rsi', 's20', 's50', 's200', 'h52', 'l52', 'dd', 'vol1m', 'beta', 'beta5', 'gap', 'streak', 'gc', 'dc']],
+      ['ETF', ['er', 'aum', 'yld']]];
+    const boxes = {};
+    const dlg = el('dialog');
+    dlg.append(el('div', { class: 'dlg-head' }, el('h2', { text: 'My columns' }), el('button', { class: 'btn ghost', type: 'button', onclick: () => dlg.close() }, 'Close')),
+      el('div', { class: 'dlg-body' }, groups.map(([g, keys]) => el('div', { style: { marginBottom: '12px' } }, el('h3', { style: { marginBottom: '6px' }, text: g }),
+        el('div', { class: 'check-grid' }, keys.filter((k) => C[k]).map((k) => el('label', { class: 'check' }, (boxes[k] = el('input', { type: 'checkbox', checked: chosen.has(k), disabled: k === 't' })), C[k][0])))))),
+      el('div', { class: 'dlg-foot' }, el('button', { class: 'btn', type: 'button', onclick: () => { localStorage.removeItem('pw.cols'); location.reload(); } }, 'Reset to default'),
+        el('button', { class: 'btn primary', type: 'button', onclick: () => {
+          const keys = ['t'].concat(Object.keys(boxes).filter((k) => k !== 't' && boxes[k].checked));
+          VIEWS.custom[1] = keys;
+          localStorage.setItem('pw.cols', JSON.stringify(keys));
+          st.v = 'custom'; dlg.close(); render();
+        } }, 'Show these columns')));
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+  }
 
   let result = [];
   const PAGE = 100;
@@ -238,9 +303,15 @@ PW.boot('screener.html', async (main) => {
       class: 'chip on', type: 'button', title: 'Remove this filter',
       onclick: () => { delete st.f[k]; st.sig = ''; st.p = 0; render(); },
     }, `${FDEF[k].label}: ${FDEF[k].opts[o].label}`, el('span', { class: 'x', text: '✕' }))));
+    const show = (k, x) => (!isNum(x) ? '' : ['big', 'bigv'].includes(C[k][1]) ? fmt.big(x) : fmt.num(x, Math.abs(x) < 10 ? 2 : 0));
+    rangeChips.replaceChildren(...st.r.map((x) => el('button', { class: 'chip on', type: 'button', title: 'Remove this range',
+      onclick: () => { st.r = st.r.filter((y) => y !== x); st.p = 0; render(); } },
+    `${C[x.k][0]}: ${isNum(x.lo) ? show(x.k, x.lo) : 'any'} to ${isNum(x.hi) ? show(x.k, x.hi) : 'any'}`, el('span', { class: 'x', text: '✕' }))));
+    compareBtn.textContent = `Compare ticked (${picked.size})`;
+    compareBtn.disabled = !picked.size;
     const saved = JSON.parse(localStorage.getItem('pw.screens') || '[]');
     savedBox.replaceChildren(...(saved.length ? saved.map((x, i) => el('span', { class: 'row', style: { gap: '2px' } },
-      el('a', { class: 'chip', href: '#' + x.hash, onclick: () => setTimeout(() => { readHash(); search.value = st.q; mineBox.checked = st.mine; render(); }, 0) }, x.name),
+      el('a', { class: 'chip', href: '#' + x.hash, onclick: () => setTimeout(() => { readHash(); search.value = st.q; mineBox.checked = st.mine; watchBox.checked = st.w; render(); }, 0) }, x.name),
       el('button', { class: 'btn small ghost', title: 'Delete', onclick: () => { saved.splice(i, 1); localStorage.setItem('pw.screens', JSON.stringify(saved)); drawControls(); } }, '✕')))
       : [el('span', { class: 'faint small', text: 'none yet' })]));
     viewTabs.replaceChildren(...Object.entries(VIEWS).map(([k, [label]]) => el('button', { class: st.v === k ? 'on' : null, type: 'button', onclick: () => { st.v = k; render(); } }, label)));
@@ -252,6 +323,8 @@ PW.boot('screener.html', async (main) => {
     let rows = S.rows.filter((r) => fns.every((fn) => fn(r)));
     if (q) rows = rows.filter((r) => r.t.startsWith(q) || (r.n || '').toUpperCase().includes(q));
     if (st.mine) rows = rows.filter((r) => mine.has(r.t));
+    if (st.w) { const w = new Set(PW.watch.list()); rows = rows.filter((r) => w.has(r.t)); }
+    st.r.forEach((x) => { rows = rows.filter((r) => isNum(r[x.k]) && (!isNum(x.lo) || r[x.k] >= x.lo) && (!isNum(x.hi) || r[x.k] <= x.hi)); });
     if (st.v === 'etf' && !st.f.type) rows = rows.filter((r) => r.type === 'etf');
     const k = st.s, dir = st.d === 'asc' ? 1 : -1;
     rows.sort((a, b) => {
@@ -280,6 +353,7 @@ PW.boot('screener.html', async (main) => {
       case 'num1': return el('td', { class: 'num' + (isNum(v) && v < 30 ? ' up' : isNum(v) && v > 70 ? ' down' : '') }, fmt.num(v, 1));
       case 'int': return el('td', { class: 'num' }, fmt.int(v));
       case 'date': return el('td', { class: 'num' }, v ? fmt.date(v) + (r.earnt ? ' ' + r.earnt.toUpperCase() : '') : '–');
+      case 'date2': return el('td', { class: 'num' }, v ? fmt.date(v) : '–');
       case 'rec': return el('td', { class: 'num', title: recLabel(v) }, isNum(v) ? fmt.num(v, 1) + ' ' + recLabel(v) : '–');
       case 'streak': return el('td', { class: 'num ' + PW.cls(v) }, isNum(v) && v ? (v > 0 ? '+' : '') + v : '0');
       default: return el('td', { class: 'num' }, fmt.num(v));
@@ -288,22 +362,55 @@ PW.boot('screener.html', async (main) => {
   const recLabel = (v) => (!isNum(v) ? '' : v <= 1.5 ? 'Strong buy' : v <= 2.5 ? 'Buy' : v <= 3.5 ? 'Hold' : v <= 4.5 ? 'Underperform' : 'Sell');
 
   function drawTable() {
+    if (st.v === 'charts') { drawCharts(); return; }
     const keys = VIEWS[st.v][1];
     const pages = Math.max(1, Math.ceil(result.length / PAGE));
     st.p = Math.min(st.p, pages - 1);
     const rows = result.slice(st.p * PAGE, st.p * PAGE + PAGE);
     const t = el('table', { class: 'data' },
-      el('thead', null, el('tr', null, el('th', { class: 'num', text: 'No.' }), keys.map((k) => el('th', {
+      el('thead', null, el('tr', null, el('th', { title: 'Tick to compare' }, '⇄'), el('th', { title: 'Watchlist' }, '★'), el('th', { class: 'num', text: 'No.' }), keys.map((k) => el('th', {
         class: 'sortable' + (C[k][1] !== 'text' && C[k][1] !== 'name' && C[k][1] !== 'tick' ? ' th-num' : '') + (st.s === k ? ' sorted' + (st.d === 'asc' ? ' asc' : '') : ''),
         title: TITLES[k] || null, scope: 'col',
         onclick: () => { if (st.s === k) st.d = st.d === 'asc' ? 'desc' : 'asc'; else { st.s = k; st.d = ['t', 'n', 'sec', 'ind', 'ctry', 'earn'].includes(k) ? 'asc' : 'desc'; } st.p = 0; render(); },
       }, C[k][0])))),
       el('tbody', null, rows.map((r, i) => el('tr', { class: mine.has(r.t) ? 'mine' : null },
-        el('td', { class: 'num faint', text: String(st.p * PAGE + i + 1) }), keys.map((k) => cell(r, k))))));
+        el('td', null, tick(r.t)), el('td', null, PW.star(r.t)), el('td', { class: 'num faint', text: String(st.p * PAGE + i + 1) }), keys.map((k) => cell(r, k))))));
     tableBox.replaceChildren(el('div', { class: 'table-wrap' }, t));
     if (!result.length) tableBox.append(el('div', { class: 'empty', text: 'No matches. Loosen a filter.' }));
     pager.replaceChildren(
       el('span', { class: 'muted small', text: result.length ? `${fmt.int(st.p * PAGE + 1)}-${fmt.int(Math.min(result.length, (st.p + 1) * PAGE))} of ${fmt.int(result.length)}` : '' }),
+      el('button', { class: 'btn small', disabled: st.p === 0, onclick: () => { st.p--; render(); scrollTo(0, tableBox.offsetTop - 80); } }, '‹ Prev'),
+      el('span', { class: 'small', text: `Page ${st.p + 1} of ${pages}` }),
+      el('button', { class: 'btn small', disabled: st.p >= pages - 1, onclick: () => { st.p++; render(); scrollTo(0, tableBox.offsetTop - 80); } }, 'Next ›'));
+  }
+
+  function tick(t) {
+    const c = el('input', { type: 'checkbox', checked: picked.has(t), 'aria-label': 'Compare ' + t });
+    c.addEventListener('change', () => {
+      if (c.checked) { if (picked.size >= 8) { c.checked = false; PW.toast('Eight at most.'); return; } picked.add(t); } else picked.delete(t);
+      compareBtn.textContent = `Compare ticked (${picked.size})`; compareBtn.disabled = !picked.size;
+    });
+    return c;
+  }
+  const CHARTS_PAGE = 48;
+  function drawCharts() {
+    const pages = Math.max(1, Math.ceil(result.length / CHARTS_PAGE));
+    st.p = Math.min(st.p, pages - 1);
+    const rows = result.slice(st.p * CHARTS_PAGE, st.p * CHARTS_PAGE + CHARTS_PAGE);
+    const slots = {};
+    tableBox.replaceChildren(el('div', { class: 'grid-cards' }, rows.map((r) => el('div', { class: 'mini' + (mine.has(r.t) ? ' mine' : '') },
+      el('div', { class: 'top' }, el('span', null, PW.tickerLink(r.t), ' ', PW.star(r.t)), el('span', null, el('b', { text: fmt.price(r.price) }), ' ', PW.signed(r.chg))),
+      el('div', { class: 'nm', title: r.n, text: r.n }),
+      (slots[r.t] = el('div', { style: { height: '46px', marginTop: '4px' } })),
+      el('div', { class: 'row small', style: { justifyContent: 'space-between', marginTop: '2px' } },
+        el('span', null, '1M ', PW.signed(r.pm, fmt.signedPct, 1)), el('span', null, 'YTD ', PW.signed(r.pytd, fmt.signedPct, 1)), el('span', null, '1Y ', PW.signed(r.py, fmt.signedPct, 1)))))));
+    if (!result.length) tableBox.append(el('div', { class: 'empty', text: 'No matches. Loosen a filter.' }));
+    PW.hists(rows.map((r) => r.t)).then((H) => rows.forEach((r) => {
+      const c = H[r.t] && H[r.t].c;
+      if (c && slots[r.t]) slots[r.t].replaceChildren(PW.spark(c.slice(-126), Math.max(150, slots[r.t].clientWidth || 180), 44));
+    }));
+    pager.replaceChildren(
+      el('span', { class: 'muted small', text: result.length ? `${fmt.int(st.p * CHARTS_PAGE + 1)}-${fmt.int(Math.min(result.length, (st.p + 1) * CHARTS_PAGE))} of ${fmt.int(result.length)} · six months of closes` : '' }),
       el('button', { class: 'btn small', disabled: st.p === 0, onclick: () => { st.p--; render(); scrollTo(0, tableBox.offsetTop - 80); } }, '‹ Prev'),
       el('span', { class: 'small', text: `Page ${st.p + 1} of ${pages}` }),
       el('button', { class: 'btn small', disabled: st.p >= pages - 1, onclick: () => { st.p++; render(); scrollTo(0, tableBox.offsetTop - 80); } }, 'Next ›'));
@@ -337,7 +444,7 @@ PW.boot('screener.html', async (main) => {
 
   PW.claude.page = () => {
     const keys = VIEWS[st.v][1].filter((k) => k !== 'n');
-    const f = Object.entries(st.f).map(([k, o]) => `${FDEF[k].label}: ${FDEF[k].opts[o].label}`).join('; ') || 'none';
+    const f = Object.entries(st.f).map(([k, o]) => `${FDEF[k].label}: ${FDEF[k].opts[o].label}`).concat(st.r.map((x) => `${C[x.k][0]} ${isNum(x.lo) ? '>= ' + x.lo : ''} ${isNum(x.hi) ? '<= ' + x.hi : ''}`)).join('; ') || 'none';
     const top = result.slice(0, 25).map((r) => keys.map((k) => `${C[k][0]} ${r[k] == null ? '–' : r[k]}`).join(', '));
     return `I am on the Screener (data as of ${S.asof}). Filters: ${f}${st.q ? '; search ' + st.q : ''}. ${result.length} matches, sorted by ${C[st.s][0]} ${st.d}. Top ${top.length}:\n` + top.map((x) => '- ' + x).join('\n');
   };

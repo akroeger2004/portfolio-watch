@@ -1,40 +1,74 @@
-/* Market map: boxes sized by market value, grouped by sector, colored by the change over a period. */
+/* Market map: boxes grouped by sector (or industry once you zoom in), sized by market value, dollar
+   volume or equally, and colored by the change over a period, or by how much it beat the S&P 500. */
 PW.boot('map.html', async (main) => {
   const { el, fmt, isNum } = PW;
   const S = await PW.screener();
   const st = await PF.prime(S);
   const lt = st && st.lt;
+  const idx = (await PW.optional('indexes.json')) || { sp500: {}, ndx: {} };
   main.replaceChildren();
 
   const params = new URLSearchParams(location.search);
   let universe = params.get('u') || 'sp500';
   let period = params.get('p') || 'chg';
-  const PERIODS = [['chg', '1 day'], ['pw', '1 week'], ['pm', '1 month'], ['pq', '3 months'], ['ph', '6 months'], ['pytd', 'YTD'], ['py', '1 year']];
+  let colorBy = params.get('c') || 'abs';
+  let sizeBy = params.get('z') || 'cap';
+  let fund = params.get('f') || 'VOO';
+  let zoom = params.get('s') || '';
+  const PERIODS = [['chg', '1D'], ['pw', '1W'], ['pm', '1M'], ['pq', '3M'], ['ph', '6M'], ['pytd', 'YTD'], ['py', '1Y']];
   const LIMIT = { chg: 3, pw: 6, pm: 10, pq: 15, ph: 25, pytd: 30, py: 40 };
-  const UNIVERSES = [['sp500', 'S&P 500'], ['ndx', 'Nasdaq-100'], ['large', 'All over $10B'], ['etf', 'ETFs'], ['mine', 'What you own']];
+  const UNIVERSES = [['sp500', 'S&P 500'], ['ndx', 'Nasdaq-100'], ['large', 'All over $10B'], ['mid', '$2B–$10B'], ['etf', 'ETFs'], ['fund', 'Inside a fund'], ['mine', 'What you own']];
+  const funds = [...new Set(['VOO', 'SPY', 'IVV', 'QQQ', 'QQQM'].concat(st && st.v ? st.v.rows.filter((r) => r.type === 'etf').map((r) => r.s) : []))].filter((s) => S.by[s]);
+  const spy = S.by.SPY || {};
 
   const legend = el('div', { class: 'map-legend' });
   const box = el('div', { class: 'map' });
   const sub = el('div', { class: 'sub' });
+  const crumbs = el('div', { class: 'row', style: { marginBottom: '8px', minHeight: '28px' } });
+  const fundSel = el('select', { 'aria-label': 'Fund' }, funds.map((s) => el('option', { value: s, selected: s === fund, text: `${s} · ${(S.by[s].n || '').slice(0, 28)}` })));
+  fundSel.addEventListener('change', () => { fund = fundSel.value; zoom = ''; update(); });
+  const fundWrap = el('span', { style: { display: universe === 'fund' ? '' : 'none' } }, fundSel);
   const movers = el('div', { class: 'grid cols-2 section' });
+  const groupsCard = el('section', { class: 'card section' });
   main.append(
-    el('div', { class: 'page-head' }, el('div', null, el('h1', { text: 'Market map' }), sub),
-      el('div', { class: 'row' }, PW.seg(UNIVERSES, universe, (u) => { universe = u; update(); }), PW.seg(PERIODS, period, (p) => { period = p; update(); }))),
-    el('section', { class: 'card' }, box, el('div', { class: 'row', style: { marginTop: '8px' } }, legend, el('span', { class: 'spacer' }),
-      el('span', { class: 'muted small', text: 'Box size: market value (for “What you own”, your dollars). Click a box for details.' }))),
-    movers);
+    el('div', { class: 'page-head' }, el('div', null, el('h1', { text: 'Market map' }), sub)),
+    el('section', { class: 'card' },
+      el('div', { class: 'row', style: { gap: '10px', marginBottom: '10px' } },
+        PW.seg(UNIVERSES, universe, (u) => { universe = u; zoom = ''; fundWrap.style.display = u === 'fund' ? '' : 'none'; update(); }), fundWrap),
+      el('div', { class: 'row', style: { gap: '10px', marginBottom: '10px' } },
+        el('span', { class: 'muted small', text: 'Period' }), PW.seg(PERIODS, period, (p) => { period = p; update(); }),
+        el('span', { class: 'muted small', text: 'Color' }), PW.seg([['abs', 'Change'], ['rel', 'vs S&P 500']], colorBy, (c) => { colorBy = c; update(); }),
+        el('span', { class: 'muted small', text: 'Size' }), PW.seg([['cap', 'Market value'], ['dollar', 'Dollar volume'], ['equal', 'Equal']], sizeBy, (z) => { sizeBy = z; update(); })),
+      crumbs, box,
+      el('div', { class: 'row', style: { marginTop: '8px' } }, legend, el('span', { class: 'spacer' }),
+        el('span', { class: 'muted small', text: 'Click a sector name to zoom in; click a box for the stock page. Hover for a 6-month chart.' }))),
+    groupsCard, movers);
 
   function pick() {
+    let items;
     if (universe === 'mine') {
       if (!lt) return [];
-      return lt.companies.filter((c) => S.by[c.s]).slice(0, 250).map((c) => ({ r: S.by[c.s], size: c.value, group: S.by[c.s].sec || 'Other', mine: c }));
+      items = lt.companies.filter((c) => S.by[c.s]).slice(0, 300).map((c) => ({ r: S.by[c.s], w: c.value, mine: c }));
+    } else if (universe === 'fund') {
+      const w = PF.SP500_FUNDS.includes(fund) ? idx.sp500 : PF.NDX_FUNDS.includes(fund) ? idx.ndx : null;
+      if (w) items = Object.entries(w).filter(([s]) => S.by[s]).map(([s, x]) => ({ r: S.by[s], w: x }));
+      else items = [];  // other funds: filled in below from their top holdings
+    } else {
+      let rows = S.rows;
+      if (universe === 'sp500') rows = rows.filter((r) => (r.idx || '').includes('S'));
+      else if (universe === 'ndx') rows = rows.filter((r) => (r.idx || '').includes('N'));
+      else if (universe === 'large') rows = rows.filter((r) => r.type === 'stock' && r.mcap >= 10e9);
+      else if (universe === 'mid') rows = rows.filter((r) => r.type === 'stock' && r.mcap >= 2e9 && r.mcap < 10e9);
+      else if (universe === 'etf') rows = rows.filter((r) => r.type === 'etf' && r.mcap > 0).sort((a, b) => b.mcap - a.mcap).slice(0, 200);
+      items = rows.filter((r) => r.mcap > 0).map((r) => ({ r, w: r.mcap }));
     }
-    let rows = S.rows;
-    if (universe === 'sp500') rows = rows.filter((r) => (r.idx || '').includes('S'));
-    else if (universe === 'ndx') rows = rows.filter((r) => (r.idx || '').includes('N'));
-    else if (universe === 'large') rows = rows.filter((r) => r.type === 'stock' && r.mcap >= 10e9);
-    else if (universe === 'etf') rows = rows.filter((r) => r.type === 'etf' && r.mcap > 0).sort((a, b) => b.mcap - a.mcap).slice(0, 150);
-    return rows.filter((r) => r.mcap > 0).map((r) => ({ r, size: r.mcap, group: universe === 'etf' ? groupEtf(r.ind) : r.sec || 'Other' }));
+    return items.map((it) => {
+      const r = it.r;
+      const size = universe === 'mine' || universe === 'fund' ? (sizeBy === 'equal' ? 1 : it.w)
+        : sizeBy === 'equal' ? 1 : sizeBy === 'dollar' ? (r.price || 0) * (r.avgvol || 0) : it.w;
+      const group = universe === 'etf' ? groupEtf(r.ind) : r.sec || 'Other';
+      return { ...it, size, group: zoom ? r.ind || 'Other' : group, sector: group };
+    }).filter((it) => it.size > 0 && (!zoom || it.sector === zoom));
   }
   function groupEtf(cat) {
     const c = (cat || '').toLowerCase();
@@ -45,70 +79,115 @@ PW.boot('map.html', async (main) => {
     if (/large|mid|small|blend|growth|value|derivative income|options/.test(c)) return 'US stock funds';
     return 'Sector and other';
   }
+  const valueOf = (r) => {
+    const v = r[period];
+    if (!isNum(v)) return null;
+    return colorBy === 'rel' && isNum(spy[period]) ? v - spy[period] : v;
+  };
 
-  function draw() {
-    const items = pick();
+  let items = [];
+  async function draw() {
+    items = pick();
+    if (universe === 'fund' && !items.length) {  // a fund without full weights: use its top holdings
+      const h = await PW.hist(fund);
+      items = ((h && h.x && h.x.holdings) || []).filter(([s]) => S.by[s]).map(([s, w]) => ({ r: S.by[s], w, size: w, group: S.by[s].sec || 'Other', sector: S.by[s].sec || 'Other' }));
+    }
     const W = box.clientWidth || 1000;
-    const H = Math.max(460, Math.min(820, Math.round(W * 0.56)));
+    const H = Math.max(480, Math.min(860, Math.round(W * 0.56)));
     box.style.height = H + 'px';
     const groups = new Map();
     items.forEach((it) => { const g = groups.get(it.group) || []; g.push(it); groups.set(it.group, g); });
     const glist = [...groups.entries()].map(([name, list]) => ({ name, list: list.sort((a, b) => b.size - a.size), total: list.reduce((a, b) => a + b.size, 0) }))
       .sort((a, b) => b.total - a.total);
     const grects = PW.squarify(glist.map((g) => g.total), 0, 0, W, H);
-    const limit = LIMIT[period];
+    const limit = colorBy === 'rel' ? LIMIT[period] * 0.7 : LIMIT[period];
     const nodes = [];
     glist.forEach((g, gi) => {
       const R = grects[gi];
-      const head = R.w > 60 && R.h > 40 ? 16 : 0;
-      const sec = el('div', { class: 'sector', style: { left: R.x + 'px', top: R.y + 'px', width: R.w + 'px', height: R.h + 'px' } },
-        head ? el('div', { class: 'sector-label', text: g.name }) : null);
+      const head = R.w > 60 && R.h > 40 ? 17 : 0;
+      const label = head ? el(zoom ? 'div' : 'button', {
+        class: 'sector-label', type: zoom ? null : 'button', title: zoom ? g.name : `Zoom into ${g.name}`,
+        style: zoom ? null : { cursor: 'zoom-in', border: '0', background: 'transparent', textAlign: 'left', font: 'inherit' },
+        onclick: zoom ? null : () => { zoom = g.name; update(); },
+      }, g.name + (zoom ? '' : ' ›')) : null;
+      const sec = el('div', { class: 'sector', style: { left: R.x + 'px', top: R.y + 'px', width: R.w + 'px', height: R.h + 'px' } }, label);
       const rects = PW.squarify(g.list.map((it) => it.size), 0, head, R.w, R.h - head);
       g.list.forEach((it, i) => {
         const b = rects[i];
         if (b.w < 1 || b.h < 1) return;
-        const v = it.r[period];
-        const area = b.w * b.h;
-        const fs = Math.max(8, Math.min(30, Math.sqrt(area) / 5));
-        const showT = b.w > 22 && b.h > 13;
-        const showP = b.w > 40 && b.h > 30;
+        const v = valueOf(it.r);
+        const fs = Math.max(8, Math.min(30, Math.sqrt(b.w * b.h) / 5));
         const t = el('a', { class: 'tile-m', href: 'stock.html?t=' + encodeURIComponent(it.r.t), style: { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px', background: PW.heat(v, limit) } },
-          showT ? el('span', { class: 'tk', style: { fontSize: fs + 'px' }, text: it.r.t }) : null,
-          showP ? el('span', { class: 'pc', style: { fontSize: Math.max(9, fs * 0.55) + 'px' }, text: fmt.signedPct(v) }) : null);
-        t.addEventListener('pointermove', (e) => PW.tip(e, el('div', { class: 't-head', text: `${it.r.t} · ${it.r.n}` }),
-          el('div', { class: 'muted small', style: { marginBottom: '4px' }, text: it.r.type === 'etf' ? it.r.ind : `${it.r.sec} · ${it.r.ind}` }),
-          PW.tipRow(PERIODS.find((p) => p[0] === period)[1], fmt.signedPct(v)), PW.tipRow('Price', fmt.price(it.r.price)),
-          PW.tipRow(it.mine ? 'Your money in it' : it.r.type === 'etf' ? 'Assets' : 'Market cap', it.mine ? fmt.money(it.mine.value) : fmt.big(it.r.mcap, true)),
-          it.mine ? PW.tipRow('Through', Object.keys(it.mine.via).join(', ')) : null));
+          b.w > 22 && b.h > 13 ? el('span', { class: 'tk', style: { fontSize: fs + 'px' }, text: it.r.t }) : null,
+          b.w > 40 && b.h > 30 ? el('span', { class: 'pc', style: { fontSize: Math.max(9, fs * 0.55) + 'px' }, text: fmt.signedPct(v) }) : null);
+        t.addEventListener('pointerenter', (e) => hover(e, it, v));
+        t.addEventListener('pointermove', (e) => hover(e, it, v));
         t.addEventListener('pointerleave', PW.untip);
         sec.append(t);
       });
       nodes.push(sec);
     });
     box.replaceChildren(...nodes);
-    if (!items.length) box.append(el('div', { class: 'empty', text: universe === 'mine' ? 'Add your holdings on the Portfolio page to see this map.' : 'No data.' }));
-    legend.replaceChildren(...[-1, -2 / 3, -1 / 3, 0, 1 / 3, 2 / 3, 1].map((k) => el('span', { style: { background: PW.heat(k * limit, limit) }, text: fmt.signedPct(k * limit, k === 0 ? 0 : 1) })));
-    // movers in this universe
+    if (!items.length) box.append(el('div', { class: 'empty', text: universe === 'mine' ? 'Add your holdings on the Portfolio page to see this map.' : 'No data for this view.' }));
+    const fmtL = (x) => (colorBy === 'rel' ? (x > 0 ? '+' : '') + fmt.num(x, 1) + ' pts' : fmt.signedPct(x, x === 0 ? 0 : 1));
+    legend.replaceChildren(...[-1, -2 / 3, -1 / 3, 0, 1 / 3, 2 / 3, 1].map((k) => el('span', { style: { background: PW.heat(k * limit, limit) }, text: fmtL(k * limit) })));
+    const uLabel = UNIVERSES.find((u) => u[0] === universe)[1] + (universe === 'fund' ? ` (${fund})` : '');
+    crumbs.replaceChildren(el('b', { text: uLabel }), ...(zoom ? [' › ', el('b', { text: zoom }), el('button', { class: 'btn small', type: 'button', style: { marginLeft: '8px' }, onclick: () => { zoom = ''; update(); } }, '← All sectors')] : []));
+    drawSide(glist, uLabel);
+  }
+  const sparkCache = {};
+  function hover(e, it, v) {
+    const r = it.r;
+    const plabel = PERIODS.find((p) => p[0] === period)[1];
+    const sp = el('div', { style: { marginTop: '6px' } });
+    PW.tip(e, el('div', { class: 't-head', text: `${r.t} · ${r.n}` }),
+      el('div', { class: 'muted small', style: { marginBottom: '4px' }, text: r.type === 'etf' ? r.ind : `${r.sec} · ${r.ind}` }),
+      PW.tipRow(plabel + (colorBy === 'rel' ? ' vs S&P 500' : ''), colorBy === 'rel' ? (isNum(v) ? (v > 0 ? '+' : '') + fmt.num(v, 1) + ' pts' : '–') : fmt.signedPct(v)),
+      colorBy === 'rel' ? PW.tipRow(plabel, fmt.signedPct(r[period])) : null,
+      PW.tipRow('Price', fmt.price(r.price)),
+      PW.tipRow(it.mine ? 'Your money in it' : universe === 'fund' ? 'Weight in ' + fund : r.type === 'etf' ? 'Assets' : 'Market cap',
+        it.mine ? fmt.money(it.mine.value) : universe === 'fund' ? fmt.pct(it.w, 2) : fmt.big(r.mcap, true)),
+      PW.tipRow('P/E', fmt.num(r.pe, 1)), PW.tipRow('RSI', fmt.num(r.rsi, 0)), sp);
+    if (sparkCache[r.t]) sp.append(sparkCache[r.t].cloneNode(true));
+    else PW.hist(r.t).then((h) => { if (h && h.c) { sparkCache[r.t] = PW.spark(h.c.slice(-126), 220, 46); sp.replaceChildren(sparkCache[r.t].cloneNode(true)); } });
+  }
+  function drawSide(glist, uLabel) {
+    const plabel = PERIODS.find((p) => p[0] === period)[1];
     const withV = items.filter((it) => isNum(it.r[period]));
     const top = withV.slice().sort((a, b) => b.r[period] - a.r[period]);
-    const list = (title, arr) => el('section', { class: 'card' }, el('h2', { text: title }),
-      PW.bars(arr.slice(0, 10).map((it) => ({ label: `${it.r.t} · ${it.r.n}`, value: it.r[period], href: 'stock.html?t=' + it.r.t }))));
-    movers.replaceChildren(list('Biggest gains', top), list('Biggest losses', top.slice().reverse()));
-    const label = UNIVERSES.find((u) => u[0] === universe)[1], plabel = PERIODS.find((p) => p[0] === period)[1];
     const up = withV.filter((it) => it.r[period] > 0).length;
-    sub.textContent = `${label}, ${plabel}: ${fmt.int(up)} up, ${fmt.int(withV.length - up)} down · prices as of the ${fmt.dateLong(S.asof)} close`;
-    PW.claude.page = () => {
-      const bySector = glist.map((g) => {
-        const w = g.list.reduce((a, it) => a + (isNum(it.r[period]) ? it.size * it.r[period] : 0), 0) / (g.total || 1);
-        return `${g.name} ${fmt.signedPct(w)}`;
-      });
-      return `I am on the Market map (${label}, ${plabel}, as of ${S.asof}). ${up} up, ${withV.length - up} down. Size-weighted change by sector: ${bySector.join(', ')}. ` +
-        `Biggest gains: ${top.slice(0, 8).map((it) => `${it.r.t} ${fmt.signedPct(it.r[period])}`).join(', ')}. Biggest losses: ${top.slice(-8).reverse().map((it) => `${it.r.t} ${fmt.signedPct(it.r[period])}`).join(', ')}.`;
-    };
+    sub.textContent = `${uLabel}${zoom ? ' › ' + zoom : ''}, ${plabel}: ${fmt.int(up)} up, ${fmt.int(withV.length - up)} down · prices as of the ${fmt.dateLong(S.asof)} close`;
+    // groups table: size-weighted change and breadth per sector or industry
+    const gw = glist.map((g) => {
+      const vals = g.list.filter((it) => isNum(it.r[period]));
+      const w = vals.reduce((a, it) => a + it.size, 0) || 1;
+      return { name: g.name, n: g.list.length, size: g.total, chg: vals.reduce((a, it) => a + it.size * it.r[period], 0) / w,
+        up: vals.length ? (vals.filter((it) => it.r[period] > 0).length / vals.length) * 100 : null,
+        best: vals.slice().sort((a, b) => b.r[period] - a.r[period])[0], worst: vals.slice().sort((a, b) => a.r[period] - b.r[period])[0] };
+    });
+    groupsCard.replaceChildren(el('div', { class: 'card-head' }, el('h2', { text: zoom ? `Industries in ${zoom}` : 'Sectors on this map' }),
+      el('span', { class: 'muted small', text: `${plabel}, weighted by box size` })),
+    PW.table([
+      { key: 'name', label: zoom ? 'Industry' : 'Sector', fmt: (g) => (zoom ? g.name : el('a', { href: '#', onclick: (e) => { e.preventDefault(); zoom = g.name; update(); }, text: g.name })) },
+      { key: 'n', label: 'Count', num: true },
+      { key: 'chg', label: plabel, num: true, fmt: (g) => PW.signed(g.chg, fmt.signedPct, 2) },
+      { key: 'up', label: 'Share up', num: true, fmt: (g) => fmt.pct(g.up, 0) },
+      { key: 'best', label: 'Best', sort: (g) => g.best && g.best.r[period], fmt: (g) => (g.best ? el('span', null, PW.tickerLink(g.best.r.t), ' ', PW.signed(g.best.r[period], fmt.signedPct, 1)) : '–') },
+      { key: 'worst', label: 'Worst', sort: (g) => g.worst && g.worst.r[period], fmt: (g) => (g.worst ? el('span', null, PW.tickerLink(g.worst.r.t), ' ', PW.signed(g.worst.r[period], fmt.signedPct, 1)) : '–') },
+    ], gw, { sort: 'chg' }));
+    const list = (title, arr) => el('section', { class: 'card' }, el('h2', { text: title }),
+      PW.bars(arr.slice(0, 12).map((it) => ({ label: `${it.r.t} · ${it.r.n}`, value: it.r[period], href: 'stock.html?t=' + it.r.t }))));
+    movers.replaceChildren(list('Biggest gains', top), list('Biggest losses', top.slice().reverse()));
+    PW.claude.page = () => `I am on the Market map (${uLabel}${zoom ? ', zoomed into ' + zoom : ''}, ${plabel}, colored by ${colorBy === 'rel' ? 'change vs the S&P 500' : 'change'}, as of ${S.asof}). ${up} up, ${withV.length - up} down. ` +
+      `By group: ${gw.map((g) => `${g.name} ${fmt.signedPct(g.chg)}`).join(', ')}. Biggest gains: ${top.slice(0, 8).map((it) => `${it.r.t} ${fmt.signedPct(it.r[period])}`).join(', ')}. ` +
+      `Biggest losses: ${top.slice(-8).reverse().map((it) => `${it.r.t} ${fmt.signedPct(it.r[period])}`).join(', ')}.`;
   }
   function update() {
-    history.replaceState(null, '', `?u=${universe}&p=${period}`);
+    const q = new URLSearchParams({ u: universe, p: period, c: colorBy, z: sizeBy });
+    if (universe === 'fund') q.set('f', fund);
+    if (zoom) q.set('s', zoom);
+    history.replaceState(null, '', '?' + q.toString());
     draw();
   }
-  PW.drawn(draw);
+  PW.drawn(() => { draw(); });
 });
