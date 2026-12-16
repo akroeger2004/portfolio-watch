@@ -17,6 +17,12 @@ leave the browser.
 
 **Highlights**
 
+- **The Desk:** a full-screen, dark view of the day with two modes. *Brief* tells the session as a
+  scrolling story while the 503 S&P 500 companies move as dots between a price line, a crowd of
+  daily moves, sector columns, the biggest movers, the Fear & Greed gauge and a cluster sized by
+  your own money. *Terminal* is a Bloomberg-style workspace of panels you can drag, expand and
+  close, run from a command line (`NVDA`, `MAP ENERGY`, `COMPARE AAPL MSFT`) that opens any
+  security with a plain-English summary. The background drifts faster when the VIX is high.
 - **Look-through portfolio analytics:** splits ETFs into the companies they hold (S&P 500 and
   Nasdaq-100 weights), measures risk against the S&P 500, writes plain-English findings, and runs a
   deposit calculator that shows new weights, risk and dividends before you buy.
@@ -24,13 +30,14 @@ leave the browser.
   performance, RSI, moving averages, volatility, beta), refreshed nightly in about 11 minutes.
 - **Event studies:** how your holdings have moved on CPI, jobs, PPI and Fed days and on each
   company's earnings, turned into a typical dollar swing for the days ahead.
-- **Engineering:** a tested Python pipeline (pytest, 30 tests, CI on every push), retries and
+- **Engineering:** a tested Python pipeline (pytest, 31 tests, CI on every push), retries and
   graceful degradation when a source fails, an idempotent daily history on its own git branch, a
   backup schedule, and a framework-free front end with hand-built SVG charts and treemaps that
   installs as an offline-capable app.
 
 | | |
 |---|---|
+| ![The Desk, story mode](docs/desk.png) | ![The Desk, terminal mode](docs/desk-terminal.png) |
 | ![Portfolio](docs/portfolio.png) | ![Market map](docs/map.png) |
 | ![Screener](docs/screener.png) | ![Market](docs/market.png) |
 
@@ -38,6 +45,7 @@ leave the browser.
 
 | Page | What it shows |
 |---|---|
+| **Desk** (`desk.html`) | The day in one full-screen view. *Brief*: seven chapters (the day, the crowd, the sectors, the standouts, the mood, your money, what's next) with one chart that changes shape as you scroll. *Terminal*: market monitor, portfolio, Fear & Greed, S&P 500 heat, movers, sectors, plain-English readings, the calendar and your watchlist as panels, plus a command line (type `HELP`). Press B or T to switch, / to type a command. |
 | **Portfolio** (`index.html`) | Holdings (value, day change, cost, gain, 52-week range, RSI, trend, earnings, sparkline); totals against cost and against money deposited; a watchlist; a deposit calculator (keep the mix, move toward targets without selling, or pick amounts; any stock or ETF by sector list, stock list or search; shares to buy, new weights, average cost, beta, volatility, dividends and look-through before and after); rule-based checks; what the ETFs really hold, by company and sector; a holdings heatmap; findings worked out from your holdings (what explains your gain or loss, concentration, risk, best and worst days); performance since you started investing (or 1M to 2Y) against the S&P 500; what is coming up and how much your holdings usually move on those days. |
 | **Today** | The market's day, your holdings and watchlist with what is worth knowing about each, the biggest moves and unusual volume, sectors, new highs and lows, analyst rating and target changes, earnings just reported, the next three days, new listings and delistings, and the status of every data source. |
 | **Screener** | About 8,800 US stocks and liquid ETFs. Finviz-style filters (descriptive, fundamental, technical), a min/max range on any number, sixteen one-click signals, nine views including dividends, a chart grid and your own columns, stars for the watchlist, ticks to compare, saved screens, CSV export and an "Ask Claude about these" button. The whole screen lives in the URL. |

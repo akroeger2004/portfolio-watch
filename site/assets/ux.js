@@ -99,7 +99,7 @@
     ['value', 'Cheap and profitable'], ['growth', 'Fast growers'], ['dividend', 'Dividend payers'], ['earnings', 'Earnings this week']];
   const SECTORS = ['Technology', 'Healthcare', 'Financial Services', 'Consumer Cyclical', 'Communication Services', 'Industrials', 'Consumer Defensive', 'Energy', 'Utilities', 'Real Estate', 'Basic Materials'];
   const DESC = {
-    'index.html': 'Holdings, look-through, what-if, calculator', 'today.html': 'The day in one page', 'screener.html': '8,800 stocks and ETFs, 60+ filters',
+    'desk.html': 'The day as a story, plus a terminal with a command line', 'index.html': 'Holdings, look-through, what-if, calculator', 'today.html': 'The day in one page', 'screener.html': '8,800 stocks and ETFs, 60+ filters',
     'map.html': 'Heatmaps and the 60-day time-lapse', 'market.html': 'Fear & Greed, breadth, rates, economy', 'calendar.html': 'Earnings, economy, dividends, IPOs',
     'insiders.html': 'Insider buys and sales', 'compare.html': 'Up to eight side by side', 'about.html': 'How it is built',
   };

@@ -781,7 +781,7 @@ PW.boot('index.html', async (main) => {
         el('div', { class: 'hero-actions' },
           el('button', { class: 'btn lg primary', type: 'button', onclick: loadSample }, 'Try a sample portfolio'),
           el('button', { class: 'btn lg', type: 'button', onclick: () => importer() }, 'Import your holdings'),
-          el('a', { class: 'btn lg', href: 'today.html' }, 'Today’s market →')),
+          el('a', { class: 'btn lg', href: 'desk.html' }, 'Open the Desk →')),
         el('div', { class: 'hero-stats' }, stat(fmt.int(S.rows.length), 'stocks and ETFs'), stat('14', 'free data sources'),
           stat('70+', 'fields per symbol'), stat('0', 'logins or API keys'))),
       snapshot));

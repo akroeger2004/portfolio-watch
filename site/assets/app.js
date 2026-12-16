@@ -153,12 +153,13 @@ const PW = (() => {
 
   // ---------- frame ----------
   const PAGES = [
-    ['index.html', 'Portfolio'], ['today.html', 'Today'], ['screener.html', 'Screener'], ['map.html', 'Map'],
+    ['desk.html', 'Desk'], ['index.html', 'Portfolio'], ['today.html', 'Today'], ['screener.html', 'Screener'], ['map.html', 'Map'],
     ['market.html', 'Market'], ['calendar.html', 'Calendar'], ['insiders.html', 'Insiders'], ['compare.html', 'Compare'], ['about.html', 'About'],
   ];
   // ---------- icons (simple line icons, 24px grid) ----------
   const ICONS = {
     logo: 'M4 17l5-6 4 3 7-9',
+    desk: 'M3 4h18v12H3zM8 20h8M12 16v4M7 8l3 2-3 2M12 12h4',
     portfolio: 'M12 3v9l7.8 4.5A9 9 0 1 1 12 3zM14 3.2A9 9 0 0 1 20.8 13H14z',
     today: 'M12 4V2M12 22v-2M4.9 4.9 3.5 3.5M20.5 20.5l-1.4-1.4M4 12H2M22 12h-2M4.9 19.1l-1.4 1.4M20.5 3.5l-1.4 1.4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
     screener: 'M3 5h18M6 12h12M10 19h4',

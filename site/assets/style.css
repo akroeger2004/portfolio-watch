@@ -640,3 +640,13 @@ section.card:fullscreen { overflow: auto; border-radius: 0; padding: 18px 22px; 
 .hero-line-wrap { height: 46%; }
 .hero-line-wrap .hero-line path.l { stroke-opacity: .85; }
 @media (max-width: 980px) { .hero { padding-bottom: 110px; } .hero-line-wrap { height: 30%; } }
+
+/* the Desk link: an amber dot marks the new full-screen view */
+.nav a[href="desk.html"]::after, .mobile-nav a[href="desk.html"]::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: #ffb020; vertical-align: middle; box-shadow: 0 0 8px rgba(255, 176, 32, .8); }
+/* pages fade into each other instead of flashing white */
+@view-transition { navigation: auto; }
+::view-transition-old(root) { animation: pw-vt-out .28s ease both; }
+::view-transition-new(root) { animation: pw-vt-in .38s ease both; }
+@keyframes pw-vt-out { to { opacity: 0; } }
+@keyframes pw-vt-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { ::view-transition-old(root), ::view-transition-new(root) { animation: none; } }
