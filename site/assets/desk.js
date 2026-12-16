@@ -96,7 +96,7 @@
   document.body.append(el('header', { class: 'desk-top' },
     el('a', { class: 'dk-brand', href: 'index.html', title: 'Portfolio Watch home' }, PW.logo(), el('span', { text: 'PORTFOLIO WATCH' })),
     clock, asof,
-    el('div', { class: 'dk-mode', role: 'tablist' }, pillBg, modeBtns.brief, modeBtns.term),
+    el('div', { class: 'dk-mode', role: 'group', 'aria-label': 'View' }, pillBg, modeBtns.brief, modeBtns.term),
     el('div', { class: 'dk-right' },
       el('a', { class: 'dk-mood dk-hide-sm', href: 'market.html#fear-greed', title: 'CNN Fear & Greed Index' }, el('i'), el('span', { text: fgName.toUpperCase() })),
       el('button', { class: 'dk-btn', type: 'button', 'aria-haspopup': 'true', title: 'Every page', onclick: (e) => togglePages(e.currentTarget) }, el('span', { class: 'dk-hide-sm', text: 'PAGES ▾' }), el('span', { class: 'dk-show-sm', text: '☰' })),
@@ -131,7 +131,7 @@
   setInterval(tick, 1000);
 
   // ---------- ticker tape: the last close, or TradingView's live tape for market symbols only ----------
-  const tape = el('div', { class: 'dk-tape', 'aria-label': 'Ticker tape' });
+  const tape = el('div', { class: 'dk-tape', role: 'region', 'aria-label': 'Ticker tape' });
   const TAPE = { '^GSPC': 'S&P 500', '^IXIC': 'NASDAQ', '^DJI': 'DOW', '^RUT': 'RUSSELL 2000', '^VIX': 'VIX', '^TNX': '10Y', 'DX-Y.NYB': 'DOLLAR', 'CL=F': 'OIL', 'GC=F': 'GOLD', 'BTC-USD': 'BITCOIN' };
   function tapeItems() {
     const items = [];
@@ -151,9 +151,9 @@
     s.async = true;
     s.textContent = JSON.stringify({
       symbols: [{ proName: 'FOREXCOM:SPXUSD', title: 'S&P 500' }, { proName: 'FOREXCOM:NSXUSD', title: 'Nasdaq 100' }, { proName: 'FOREXCOM:DJI', title: 'Dow 30' },
-        { proName: 'TVC:US10Y', title: 'US 10Y' }, { proName: 'TVC:DXY', title: 'Dollar' }, { proName: 'TVC:USOIL', title: 'Oil' }, { proName: 'TVC:GOLD', title: 'Gold' },
+        { proName: 'NASDAQ:TLT', title: 'Treasuries (TLT)' }, { proName: 'FX_IDC:EURUSD', title: 'EUR/USD' }, { proName: 'TVC:USOIL', title: 'Oil' }, { proName: 'TVC:GOLD', title: 'Gold' },
         { proName: 'BITSTAMP:BTCUSD', title: 'Bitcoin' }, ...members.slice(-3).reverse().concat(members.slice(0, 3)).map((r) => ({ proName: r.t, title: r.t }))],
-      showSymbolLogo: false, isTransparent: true, displayMode: 'compact', colorTheme: 'dark', locale: 'en',
+      showSymbolLogo: true, isTransparent: true, displayMode: 'adaptive', colorTheme: 'dark', locale: 'en',
     });
     box.append(s);
     return box;
@@ -192,6 +192,7 @@
     playBtn, el('span', { class: 'st-progwrap' }, playProg));
   text.append(bar, rail, chWrap);
   story.append(text, stage);
+  story.prepend(el('h1', { class: 'sr-only', text: 'Portfolio Watch: the day in the market, told as a story' }));
   document.body.append(story);
 
   const W = 900, H = 640, CX = W / 2, CY = 330;
@@ -1190,6 +1191,8 @@
       document.body.classList.toggle('term-on', m === 'term');
       modeBtns.brief.classList.toggle('on', m === 'brief');
       modeBtns.term.classList.toggle('on', m === 'term');
+      modeBtns.brief.setAttribute('aria-pressed', String(m === 'brief'));
+      modeBtns.term.setAttribute('aria-pressed', String(m === 'term'));
       const b2 = modeBtns[m];
       pillBg.style.left = b2.offsetLeft + 'px';
       pillBg.style.width = b2.offsetWidth + 'px';
@@ -1219,7 +1222,7 @@
   function noteCard(kicker, title, lines, actions) {
     const card = el('aside', { class: 'dk-note', role: 'dialog', 'aria-label': title },
       el('button', { type: 'button', class: 'x', title: 'Close', 'aria-label': 'Close', onclick: () => card.remove() }, '✕'),
-      el('div', { class: 'k', text: kicker }), el('h3', { text: title }), lines.map((x) => el('p', null, x)), actions ? el('div', { class: 'ch-actions' }, actions) : null);
+      el('div', { class: 'k', text: kicker }), el('h2', { class: 'note-h', text: title }), lines.map((x) => el('p', null, x)), actions ? el('div', { class: 'ch-actions' }, actions) : null);
     return card;
   }
   function welcomeCard() {

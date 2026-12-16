@@ -111,7 +111,7 @@ window.DESK_VIEWS = function (DK) {
     if (held || lc) TABS.push(['stake', isSample ? 'Sample stake' : 'Your stake']);
     if (!TABS.some(([k]) => k === tab)) tab = 'overview';
     const content = el('div', { class: 'sv-content' }, pad(el('p', { class: 'sv-say', text: 'Loading…' })));
-    const tabBar = el('div', { class: 'sv-tabs', role: 'tablist' });
+    const tabBar = el('div', { class: 'sv-tabs', role: 'group', 'aria-label': 'Sections' });
     let hRef = null;
     const askText = () => `I am looking at ${t} (${r.n}) on my Portfolio Watch Desk, with data from the ${S.asof} ${S.intraday ? 'midday refresh' : 'close'}. ` +
       secStory(r, hRef, ex).join(' ') + ` Key numbers: price $${fmt.price(r.price)}, ${isEtf ? 'assets' : 'market value'} ${fmt.big(isEtf ? r.aum || r.mcap : r.mcap, true)}, P/E ${fmt.num(r.pe, 1)}, ` +
@@ -135,7 +135,7 @@ window.DESK_VIEWS = function (DK) {
     const h = await PW.hist(t);
     hRef = h;
     if (node !== view) return;
-    tabBar.replaceChildren(...TABS.map(([k, label]) => el('button', { type: 'button', role: 'tab', 'data-k': k, onclick: () => select(k, h), text: label.toUpperCase() })));
+    tabBar.replaceChildren(...TABS.map(([k, label]) => el('button', { type: 'button', 'data-k': k, onclick: () => select(k, h), text: label.toUpperCase() })));
     select(tab, h);
   }
 

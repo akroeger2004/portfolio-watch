@@ -442,3 +442,26 @@ input.dep-in[type=number] { width: 92px; }
 .dep-row.h span { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
 .dep-row.h span:first-child { text-align: left; }
 .dep-row.on a.tk { color: var(--amber-2); }
+
+/* ===== the ticker tape sits at the top, under the status strip ===== */
+body.desk { --tape-h: 32px; --top: calc(46px + var(--tape-h)); }
+body.desk.tape-live-on { --tape-h: 76px; }
+.dk-tape { top: 46px; bottom: auto; border-top: 0; border-bottom: 1px solid var(--edge); }
+body.term-on .dk-tape { bottom: auto; }
+.tape-body { position: relative; }
+body.tape-live-on .tape-body .tradingview-widget-container { height: 72px; }
+body.tape-live-on .tape-body iframe { height: 72px !important; }
+.desk-story { padding-top: var(--top); padding-bottom: 0; }
+.chapter:first-child { min-height: calc(100vh - var(--top)); }
+.st-stage { top: var(--top); height: calc(100vh - var(--top)); }
+.desk-term { inset: var(--top) 0 52px 0; }
+.sec-back { inset: var(--top) 0 0 0; }
+.sec-view { top: calc(var(--top) + 18px); }
+.dk-note { top: calc(var(--top) + 14px); }
+.cmd-msg { bottom: 70px; }
+.dk-note .note-h { font-family: var(--display); font-size: 20px; color: #fff; margin: 6px 30px 8px 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (min-width: 861px) { .st-bar { top: calc(var(--top) + 12px); } }
+@media (max-width: 900px) { .st-stage { top: var(--top); height: 50vh; } }
+@media (max-width: 860px) { .st-bar { bottom: 10px; } .desk-story { padding-bottom: 70px; } }
+.dk-tape iframe { color-scheme: light; background: transparent; }
