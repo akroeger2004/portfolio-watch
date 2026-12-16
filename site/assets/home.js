@@ -264,7 +264,9 @@ PW.boot('index.html', async (main) => {
   }
 
   function dialog(title, body, actions) {
-    const dlg = el('dialog', null, el('div', { class: 'dlg-head' }, el('h2', { text: title }), el('button', { class: 'btn ghost', onclick: () => dlg.close() }, 'Close')),
+    // create the dialog first: the action buttons need it to close it
+    const dlg = el('dialog');
+    dlg.append(el('div', { class: 'dlg-head' }, el('h2', { text: title }), el('button', { class: 'btn ghost', type: 'button', onclick: () => dlg.close() }, 'Close')),
       el('div', { class: 'dlg-body' }, body), el('div', { class: 'dlg-foot' }, actions(dlg)));
     dlg.addEventListener('close', () => dlg.remove());
     document.body.append(dlg);
