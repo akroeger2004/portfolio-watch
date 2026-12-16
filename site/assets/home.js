@@ -6,6 +6,7 @@ PW.boot('index.html', async (main) => {
   const today = (cal && cal.today) || PW.todayISO();
   const p = PF.load();
   let calcText = '';  // the deposit calculator's latest result, for Ask Claude
+  const pts0 = (x) => (Math.abs(x) < 0.05 ? 0 : x);  // weight changes that round to 0.0 points
   main.replaceChildren();
 
   const head = el('div', { class: 'page-head' },
@@ -16,9 +17,14 @@ PW.boot('index.html', async (main) => {
       el('button', { class: 'btn', onclick: () => importer() }, 'Import CSV'),
       el('button', { class: 'btn', onclick: () => PF.backup(), title: 'Download your holdings and settings as a file' }, 'Backup'),
       el('button', { class: 'btn', onclick: () => restorer(), title: 'Load a backup file' }, 'Restore')));
+  if (!p || !p.positions.length) { await welcome(); return; }
   main.append(head);
-
-  if (!p || !p.positions.length) { welcome(); return; }
+  if (p.sample) main.append(el('div', { class: 'sample-bar' }, el('span', { class: 'pill blue', text: 'Sample' }),
+    el('span', null, 'You are looking at a ', el('b', { text: 'made-up sample portfolio' }), '. Every number is live market data; the holdings are not real.'),
+    el('span', { class: 'spacer' }),
+    el('button', { class: 'btn small primary', onclick: () => importer() }, 'Import your own'),
+    el('button', { class: 'btn small', onclick: () => editor(PF.blank()) }, 'Type yours in'),
+    el('button', { class: 'btn small ghost', onclick: () => { if (p.sampleWatch) localStorage.removeItem('pw.watch'); PF.clear(); location.reload(); } }, 'Remove sample')));
   const st = await PF.prime(S);
   const v = st.v, lt = st.lt;
   const sp = S.by['^GSPC'] || null;
@@ -386,7 +392,7 @@ PW.boot('index.html', async (main) => {
         { key: 'newValue', label: 'Value after', num: true, fmt: (r) => fmt.money(r.newValue) },
         { key: 'wNow', label: 'Weight now', num: true, fmt: (r) => fmt.pct(r.wNow, 1) },
         { key: 'wNew', label: 'Weight after', num: true, fmt: (r) => el('b', { text: fmt.pct(r.wNew, 1) }) },
-        { key: 'dw', label: 'Change', num: true, sort: (r) => r.wNew - r.wNow, fmt: (r) => signed(r.wNew - r.wNow, (x) => (Math.abs(x) < 0.05 ? '0.0 pts' : (x > 0 ? '+' : '') + fmt.num(x, 1) + ' pts')) },
+        { key: 'dw', label: 'Change', num: true, sort: (r) => r.wNew - r.wNow, fmt: (r) => signed(pts0(r.wNew - r.wNow), (x) => (x === 0 ? '0.0 pts' : (x > 0 ? '+' : '') + fmt.num(x, 1) + ' pts')) },
         { key: 'avg', label: 'Avg cost / share', num: true, sort: (r) => r.newCost / r.newSh, fmt: (r) => (isNum(r.newCost) && r.newSh ? (r.sh ? `${fmt.money(r.cost / r.sh)} → ` : '') + fmt.money(r.newCost / r.newSh) : '–') },
       ], res, { sort: 'buy' }));
 
@@ -417,7 +423,7 @@ PW.boot('index.html', async (main) => {
         { key: 'k', label: key, fmt: (x) => (key === 'Company' ? PW.tickerLink(x.k) : x.k) },
         { key: 'a', label: 'Now', num: true, fmt: (x) => fmt.pct(x.a, 1) },
         { key: 'b', label: 'After', num: true, fmt: (x) => el('b', { text: fmt.pct(x.b, 1) }) },
-        { key: 'd', label: 'Change', num: true, fmt: (x) => signed(x.b - x.a, (y) => (Math.abs(y) < 0.05 ? '0.0 pts' : (y > 0 ? '+' : '') + fmt.num(y, 1) + ' pts')) },
+        { key: 'd', label: 'Change', num: true, fmt: (x) => signed(pts0(x.b - x.a), (y) => (y === 0 ? '0.0 pts' : (y > 0 ? '+' : '') + fmt.num(y, 1) + ' pts')) },
       ], list.slice(0, 6).map((x) => ({ k: x.s || x.name, a: nowMap.get(x.s || x.name) || 0, b: x.pct })), { sort: 'b' }));
       after.replaceChildren(cmp('Biggest companies you own, counting the ETFs', lt2.companies, nowC, 'Company'),
         cmp('Sectors, counting the ETFs', lt2.sectors, nowS, 'Sector'));
@@ -565,16 +571,90 @@ PW.boot('index.html', async (main) => {
       el('div', { class: 'd', text: fmt.date(iso, { day: 'numeric' }) }), el('div', { class: 'w', text: fmt.weekday(iso) }));
   }
 
-  function welcome() {
-    main.append(el('section', { class: 'card', style: { maxWidth: '760px' } },
-      el('h2', { text: 'Add your holdings to get started' }),
-      el('p', { class: 'muted', text: 'Your holdings never leave this browser: they are not uploaded and not stored on GitHub. The site’s market data is the same for everyone.' }),
-      el('ol', null,
-        el('li', null, 'In Fidelity, open Positions and choose the download icon to export a CSV. Other brokers have a similar export.'),
-        el('li', null, 'Choose ', el('b', { text: 'Import CSV' }), ' and pick the file. Account numbers in the file are ignored.'),
-        el('li', null, 'Or type them in with ', el('b', { text: 'Edit holdings' }), '.')),
-      el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: () => importer() }, 'Import CSV'),
-        el('button', { class: 'btn', onclick: () => editor(PF.blank()) }, 'Type them in'))));
+  // ---------- landing page (no holdings yet) ----------
+  async function welcome() {
+    const [M, ch] = await Promise.all([PW.optional('market.json'), PW.optional('changes.json')]);
+    const g = M ? Object.fromEntries(M.gauges.map((x) => [x.s, x])) : {};
+    const stat = (big, small) => el('div', null, el('b', { text: big }), el('span', { text: small }));
+    const quote = (s, label) => (g[s] ? el('div', { class: 'q' }, el('span', { text: label || g[s].name }),
+      el('b', { text: s === '^TNX' ? fmt.num(g[s].price, 2) + '%' : fmt.price(g[s].price) }),
+      el('span', { class: g[s].chg >= 0 ? 'u' : 'd', text: fmt.signedPct(g[s].chg) })) : null);
+    const snapshot = el('div', { class: 'glass' },
+      el('h3', null, 'Market snapshot', el('span', { text: `${fmt.dateLong(S.asof)} close` })),
+      quote('^GSPC'), quote('^IXIC', 'Nasdaq'), quote('^DJI'), quote('^RUT'), quote('^VIX', 'VIX (volatility)'), quote('^TNX', '10-year yield'), quote('BTC-USD'),
+      fg ? el('div', { class: 'fgmini' }, el('div', null, el('div', { class: 'small', style: { color: '#8fa1ba' }, text: 'Fear & Greed' }), el('b', { text: fmt.num(fg.score, 0) })),
+        el('div', { style: { flex: '1' } }, el('div', { class: 'fgbar' }, el('i', { style: { left: `calc(${Math.max(0, Math.min(100, fg.score))}% - 2px)` } })),
+          el('div', { class: 'small', style: { color: '#cbd5e1', marginTop: '8px', textTransform: 'capitalize' }, text: fg.rating }))) : null);
+    const hero = el('section', { class: 'hero' }, el('div', { class: 'hero-in' },
+      el('div', null,
+        el('div', { class: 'eyebrow', text: 'Personal market terminal' }),
+        el('h1', null, 'Your portfolio, ', el('span', { text: 'in full market context.' })),
+        el('p', { class: 'lead', text: 'A Finviz-style terminal built around one portfolio: a screener of every US stock and liquid ETF, market heatmaps, CNN’s Fear & Greed Index, earnings and economic calendars, insider trades and portfolio analytics. A Python pipeline rebuilds it automatically after every market close.' }),
+        el('div', { class: 'hero-actions' },
+          el('button', { class: 'btn lg primary', type: 'button', onclick: loadSample }, 'Try a sample portfolio'),
+          el('button', { class: 'btn lg', type: 'button', onclick: () => importer() }, 'Import your holdings'),
+          el('a', { class: 'btn lg', href: 'today.html' }, 'Today’s market →')),
+        el('div', { class: 'hero-stats' }, stat(fmt.int(S.rows.length), 'stocks and ETFs'), stat('14', 'free data sources'),
+          stat('70+', 'fields per symbol'), stat('0', 'logins or API keys'))),
+      snapshot));
+    main.before(hero);
+
+    // what is inside, each card with a live number
+    const sp = S.rows.filter((r) => (r.idx || '').includes('S') && isNum(r.chg));
+    const up = sp.filter((r) => r.chg > 0).length;
+    const highs = S.rows.filter((r) => r.nh === 1 && r.mcap >= 2e9).length, lows = S.rows.filter((r) => r.nl === 1 && r.mcap >= 2e9).length;
+    const nextEcon = cal ? cal.econ.find((e) => e.date >= today) : null;
+    const reports = cal ? cal.earnings.filter(([, d]) => d >= today && d <= PW.addDays(today, 7)).length : 0;
+    const best = sp.slice().sort((a, b) => b.chg - a.chg)[0];
+    const features = [
+      ['portfolio', 'Portfolio analytics', 'Look-through exposure to every company inside your ETFs, risk against the S&P 500, rule-based checks, a deposit calculator and findings written in plain English.', '#', 'Try the sample', loadSample],
+      ['today', 'Today', `The day in one page: ${up} of ${sp.length} S&P 500 stocks rose${best ? `, led by ${best.t} (${fmt.signedPct(best.chg, 1)})` : ''}. Plus analyst changes, earnings and data status.`, 'today.html', 'Open Today'],
+      ['screener', 'Screener', `${fmt.int(S.rows.length)} symbols, 60+ filters, a range on any number, 16 one-click signals, a chart grid and your own columns.`, 'screener.html', 'Open the screener'],
+      ['map', 'Market map', `Finviz-style heatmaps you can zoom into by sector, color against the S&P 500 and size by market cap or dollar volume.`, 'map.html', 'Open the map'],
+      ['market', 'Market', `Fear & Greed at ${fg ? fmt.num(fg.score, 0) + ' (' + fg.rating + ')' : '–'}, sector rotation, breadth (${highs} new highs, ${lows} new lows), yields, the economy and an earnings-season scoreboard.`, 'market.html', 'Open Market'],
+      ['calendar', 'Calendar', `${reports} earnings reports in the next week${nextEcon && cal ? `; next up: ${cal.types[nextEcon.type].name} on ${fmt.date(nextEcon.date)}` : ''}. Month grid, dividends and IPOs.`, 'calendar.html', 'Open the calendar'],
+      ['insiders', 'Insider trades', 'Open-market buys and sales from SEC Form 4, cluster buys, net buying by sector and each company’s trades on its price chart.', 'insiders.html', 'Open Insiders'],
+      ['compare', 'Compare', 'Up to eight stocks or ETFs: performance from a common start, risk, correlation and every key number side by side.', 'compare.html?t=SPY,QQQ,NVDA,AAPL', 'Compare four'],
+      ['claude', 'Ask Claude', 'One click copies your portfolio and the page you are on, then opens Claude, so questions come with the numbers already attached.', 'about.html#claude', 'How it works'],
+    ];
+    main.append(el('div', { class: 'section-title' }, el('h2', { text: 'Everything in one place' }), el('span', { class: 'muted small', text: 'Live numbers from the latest close' })),
+      el('div', { class: 'features' }, features.map(([ic, title, text, href, cta, onclick], i) => el('a', {
+        class: 'feature', href, style: { animationDelay: i * 40 + 'ms' }, onclick: onclick ? (e) => { e.preventDefault(); onclick(); } : null,
+      }, el('div', { class: 'fi' }, PW.icon(ic, 20)), el('h3', { text: title }), el('p', { text: text }), el('span', { class: 'go', text: cta + ' →' })))),
+    el('div', { class: 'section-title' }, el('h2', { text: 'How it works' }), el('a', { href: 'about.html', text: 'Architecture and methodology →' })),
+    el('div', { class: 'steps' },
+      el('div', { class: 'step' }, el('h3', { text: 'Fetch' }), el('p', { text: 'After every close, GitHub Actions pulls quotes, two years of prices, fundamentals, calendars, insider trades and macro data from 14 free sources.' })),
+      el('div', { class: 'step' }, el('h3', { text: 'Compute' }), el('p', { text: 'Python works out 70+ fields per symbol (performance, RSI, moving averages, volatility, beta), plus breadth, sector rotation and a daily history.' })),
+      el('div', { class: 'step' }, el('h3', { text: 'Publish' }), el('p', { text: 'The site is rebuilt on GitHub Pages and a market report is posted as a GitHub issue. A backup run covers a dropped schedule.' })),
+      el('div', { class: 'step' }, el('h3', { text: 'Analyze privately' }), el('p', { text: 'Your holdings never leave your browser: the portfolio math runs locally, works offline as an installed app, and is backed up to a file.' }))),
+    el('div', { class: 'section-title' }, el('h2', { text: 'Start with your own holdings' })),
+    el('section', { class: 'card' }, el('div', { class: 'grid cols-3' },
+      el('div', null, el('h3', { text: '1. Export from your broker' }), el('p', { class: 'muted small', text: 'In Fidelity, open Positions and choose the download icon. Schwab, Vanguard and others have a similar CSV export.' })),
+      el('div', null, el('h3', { text: '2. Import the CSV' }), el('p', { class: 'muted small', text: 'Choose Import CSV and pick the file. Account numbers in the file are ignored; nothing is uploaded.' })),
+      el('div', null, el('h3', { text: '3. Or type them in' }), el('p', { class: 'muted small', text: 'Symbol, shares and what you paid. Add the month you started investing to see your returns since then.' }))),
+    el('div', { class: 'row', style: { marginTop: '14px' } }, el('button', { class: 'btn primary', type: 'button', onclick: () => importer() }, 'Import CSV'),
+      el('button', { class: 'btn', type: 'button', onclick: () => editor(PF.blank()) }, 'Type them in'),
+      el('button', { class: 'btn ghost', type: 'button', onclick: loadSample }, 'Or try the sample portfolio'))));
+    PW.claude.page = () => `I am on the Portfolio Watch home page. S&P 500: ${up} of ${sp.length} stocks rose on ${S.asof}.` + (fg ? ` Fear & Greed ${fmt.num(fg.score, 0)} (${fg.rating}).` : '');
+  }
+
+  /* A made-up, diversified sample portfolio so visitors can see every feature. Bought a year ago. */
+  async function loadSample() {
+    const picks = [['VTI', 22], ['VXUS', 40], ['BND', 30], ['AAPL', 12], ['MSFT', 6], ['NVDA', 20], ['AMZN', 10], ['JPM', 8], ['COST', 2], ['SCHD', 50]]
+      .filter(([t]) => S.by[t] && S.by[t].price > 0);
+    const H = await PW.hists(picks.map(([t]) => t));
+    const i0 = Math.max(0, D.length - 253);
+    const positions = picks.map(([t, sh]) => {
+      const c = H[t] && H[t].c;
+      const then = c ? c.slice(i0).find(isNum) : null;
+      return { s: t, sh, cost: +(sh * (then || S.by[t].price * 0.9)).toFixed(2), acct: 'Sample' };
+    });
+    const cash = 350;
+    const since = D[i0] ? D[i0].slice(0, 7) : null;
+    const sampleWatch = !PW.watch.list().length;
+    if (sampleWatch) localStorage.setItem('pw.watch', JSON.stringify(['GOOGL', 'LLY', 'TSLA', 'AVGO']));
+    PF.save({ positions, cash, deposits: +(positions.reduce((a, x) => a + x.cost, 0) + cash).toFixed(2), taxable: true, since, sample: true, sampleWatch });
+    location.reload();
   }
 
   function dialog(title, body, actions) {

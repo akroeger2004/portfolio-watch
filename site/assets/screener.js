@@ -234,7 +234,7 @@ PW.boot('screener.html', async (main) => {
   main.append(el('section', { class: 'card section' },
     el('div', { class: 'row' }, viewTabs, el('span', { class: 'spacer' }),
       el('button', { class: 'btn small', type: 'button', onclick: pickColumns }, 'My columns…'), compareBtn,
-      el('button', { class: 'btn small claude-btn', type: 'button', onclick: () => PW.ask() }, 'Ask Claude about these'),
+      el('button', { class: 'claude-btn small', type: 'button', onclick: () => PW.ask() }, PW.icon('claude', 14, '#fff'), 'Ask Claude about these'),
       el('button', { class: 'btn small', onclick: exportCSV }, 'Export CSV')),
     tableBox, pager));
 

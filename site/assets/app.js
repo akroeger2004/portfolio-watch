@@ -154,35 +154,132 @@ const PW = (() => {
   // ---------- frame ----------
   const PAGES = [
     ['index.html', 'Portfolio'], ['today.html', 'Today'], ['screener.html', 'Screener'], ['map.html', 'Map'],
-    ['market.html', 'Market'], ['calendar.html', 'Calendar'], ['insiders.html', 'Insiders'], ['compare.html', 'Compare'],
+    ['market.html', 'Market'], ['calendar.html', 'Calendar'], ['insiders.html', 'Insiders'], ['compare.html', 'Compare'], ['about.html', 'About'],
   ];
+  // ---------- icons (simple line icons, 24px grid) ----------
+  const ICONS = {
+    logo: 'M4 17l5-6 4 3 7-9',
+    portfolio: 'M12 3v9l7.8 4.5A9 9 0 1 1 12 3zM14 3.2A9 9 0 0 1 20.8 13H14z',
+    today: 'M12 4V2M12 22v-2M4.9 4.9 3.5 3.5M20.5 20.5l-1.4-1.4M4 12H2M22 12h-2M4.9 19.1l-1.4 1.4M20.5 3.5l-1.4 1.4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+    screener: 'M3 5h18M6 12h12M10 19h4',
+    map: 'M3 3h8v10H3zM13 3h8v6h-8zM13 11h8v10h-8zM3 15h8v6H3z',
+    market: 'M3 12h4l3-8 4 16 3-8h4',
+    calendar: 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4',
+    insiders: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM17 11l2 2 4-4',
+    compare: 'M8 3v18M16 3v18M3 8l5-5 5 5M11 16l5 5 5-5',
+    about: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-5M12 8h.01',
+    claude: 'M12 3l1.8 5.4L19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
+    gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+    menu: 'M4 6h16M4 12h16M4 18h16',
+    bolt: 'M13 2 3 14h9l-1 8 10-12h-9z',
+    shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+    cloud: 'M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 0 1 0 9z',
+    code: 'M16 18l6-6-6-6M8 6l-6 6 6 6',
+    db: 'M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+    calc: 'M5 2h14v20H5zM8 6h8M8 11h2M14 11h2M8 15h2M14 15h2M8 19h2M14 19h2',
+  };
+  function icon(name, size = 18, stroke = 'currentColor', width = 2) {
+    return svg('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      svg('path', { d: ICONS[name] || ICONS.about }));
+  }
+  const logo = () => el('span', { class: 'brand-mark' }, icon('logo', 18, '#fff', 2.6));
+
   function frame(active) {
-    const quick = el('input', { class: 'quick', type: 'search', placeholder: 'Ticker…', 'aria-label': 'Go to a ticker', spellcheck: 'false' });
-    quick.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && quick.value.trim()) location.href = 'stock.html?t=' + encodeURIComponent(quick.value.trim().toUpperCase());
+    // search: type a ticker or company, pick from the list, or press Enter
+    const quick = el('input', { class: 'quick', type: 'search', placeholder: 'Search stocks and ETFs', 'aria-label': 'Search for a stock or ETF', spellcheck: 'false', autocomplete: 'off' });
+    const sug = el('div', { class: 'suggest', role: 'listbox' });
+    let items = [], act = -1;
+    const go = (t) => { location.href = 'stock.html?t=' + encodeURIComponent(t); };
+    const closeSug = () => { sug.style.display = 'none'; act = -1; };
+    quick.addEventListener('input', async () => {
+      const q = quick.value.trim().toUpperCase();
+      if (!q) { closeSug(); return; }
+      const S = await screener().catch(() => null);
+      if (!S) return;
+      const starts = S.rows.filter((r) => r.t.startsWith(q)).sort((a, b) => (a.t === q ? -1 : b.t === q ? 1 : (b.mcap || 0) - (a.mcap || 0)));
+      const named = S.rows.filter((r) => !r.t.startsWith(q) && (r.n || '').toUpperCase().includes(q)).sort((a, b) => (b.mcap || 0) - (a.mcap || 0));
+      items = starts.concat(named).slice(0, 9);
+      act = items.length ? 0 : -1;
+      sug.replaceChildren(...items.map((r, i) => el('div', { class: 'suggest-item' + (i === act ? ' on' : ''), role: 'option', onmousedown: (e) => { e.preventDefault(); go(r.t); } },
+        el('b', { text: r.t }), ' ', el('span', { class: 'muted', text: (r.n || '').slice(0, 38) }), ' ',
+        el('span', { class: r.chg >= 0 ? 'up small' : 'down small', text: fmt.signedPct(r.chg) }))));
+      sug.style.display = items.length ? 'block' : 'none';
     });
-    const header = el('header', { class: 'topbar' }, el('div', { class: 'topbar-in' },
-      el('a', { class: 'brand', href: 'index.html' }, el('span', { class: 'brand-mark', text: 'P' }), 'Portfolio Watch'),
-      el('nav', { class: 'nav', 'aria-label': 'Pages' }, PAGES.map(([href, label]) =>
-        el('a', { href, class: href === active ? 'on' : null, 'aria-current': href === active ? 'page' : null, text: label }))),
-      el('div', { class: 'top-actions' }, quick,
-        el('button', { class: 'btn claude-btn', type: 'button', title: 'Copy your portfolio and this page, then open Claude', onclick: askClaude }, 'Ask Claude'),
-        el('button', { class: 'icon-btn', type: 'button', title: 'Settings', 'aria-label': 'Settings', onclick: openSettings }, '⚙'))));
+    quick.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!items.length) return;
+        e.preventDefault();
+        act = (act + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        [...sug.children].forEach((c, i) => c.classList.toggle('on', i === act));
+      } else if (e.key === 'Enter') {
+        if (act >= 0 && items[act]) go(items[act].t);
+        else if (quick.value.trim()) go(quick.value.trim().toUpperCase());
+      } else if (e.key === 'Escape') { closeSug(); quick.blur(); }
+    });
+    quick.addEventListener('blur', () => setTimeout(closeSug, 150));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); quick.focus(); }
+    });
+    const mobile = el('nav', { class: 'mobile-nav', 'aria-label': 'Pages' }, PAGES.map(([href, label]) => el('a', { href, class: href === active ? 'on' : null, text: label })));
+    const header = el('header', { class: 'topbar' },
+      el('div', { class: 'topbar-in' },
+        el('a', { class: 'brand', href: 'index.html', 'aria-label': 'Portfolio Watch home' }, logo(),
+          el('span', null, el('span', { class: 'brand-name', text: 'Portfolio Watch' }), el('span', { class: 'brand-tag', text: 'Market intelligence, rebuilt every close' }))),
+        el('nav', { class: 'nav', 'aria-label': 'Pages' }, PAGES.map(([href, label]) =>
+          el('a', { href, class: href === active ? 'on' : null, 'aria-current': href === active ? 'page' : null, text: label }))),
+        el('div', { class: 'top-actions' },
+          el('div', { class: 'search' }, quick, el('span', { class: 'kbd', text: '/' }), sug),
+          el('button', { class: 'claude-btn', type: 'button', title: 'Copy your portfolio and this page, then open Claude', onclick: askClaude }, icon('claude', 16, '#fff'), el('span', { text: 'Ask Claude' })),
+          el('button', { class: 'icon-btn menu-btn', type: 'button', title: 'Menu', 'aria-label': 'Menu', onclick: () => mobile.classList.toggle('open') }, icon('menu', 18)),
+          el('button', { class: 'icon-btn', type: 'button', title: 'Settings', 'aria-label': 'Settings', onclick: openSettings }, icon('gear', 17)))),
+      mobile, tape());
     document.body.prepend(header);
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    document.body.append(footer());
+  }
+
+  /* The ticker tape under the header: indices, futures, rates, commodities and crypto from the latest run. */
+  function tape() {
+    const box = el('div', { class: 'tape', 'aria-label': 'Market ticker' });
+    optional('market.json').then((M) => {
+      if (!M || !M.gauges) return;
+      const one = () => M.gauges.filter((g) => isNum(g.price)).map((g) => el('a', { href: 'market.html#markets', title: g.name },
+        el('span', { class: 'nm', text: g.name.replace(' futures', ' fut.').replace('Nasdaq Composite', 'Nasdaq').replace('10-year Treasury yield', '10Y yield') }),
+        el('b', { text: g.s === '^TNX' ? n(g.price, 2) + '%' : fmt.price(g.price) }),
+        el('span', { class: g.chg >= 0 ? 'u' : 'd', text: (g.chg >= 0 ? '▲ ' : '▼ ') + n(Math.abs(g.chg), 2) + '%' })));
+      box.append(el('div', { class: 'tape-track' }, one(), one()));
+    });
+    return box;
+  }
+
+  function footer() {
     const foot = el('footer', { class: 'footer' });
-    document.body.append(foot);
+    const pages = el('div', null, el('h4', { text: 'Pages' }), PAGES.map(([href, label]) => el('a', { href, text: label })));
+    const status = el('div', null, el('h4', { text: 'Data' }), el('p', { text: 'Loading status…' }));
+    foot.append(el('div', { class: 'footer-in' },
+      el('div', null, el('a', { class: 'brand', href: 'index.html' }, logo(), el('span', { class: 'brand-name', text: 'Portfolio Watch' })),
+        el('p', { text: 'A personal market terminal: a Python pipeline on GitHub Actions rebuilds the data after every US market close and publishes this site with GitHub Pages. Your holdings stay in your browser.' })),
+      pages,
+      el('div', null, el('h4', { text: 'Project' }),
+        el('a', { href: 'about.html', text: 'How it works' }),
+        el('a', { href: 'https://github.com/akroeger2004/portfolio-watch', target: '_blank', rel: 'noopener noreferrer', text: 'Source code on GitHub ↗' }),
+        el('a', { href: 'https://github.com/akroeger2004/portfolio-watch/issues', target: '_blank', rel: 'noopener noreferrer', text: 'Daily market reports ↗' }),
+        el('a', { href: 'today.html#status', text: 'Data status' })),
+      status),
+    el('div', { class: 'fine' }, el('span', { text: 'Data: Nasdaq, Yahoo Finance, CNN, FRED, BLS, the Federal Reserve, State Street. Charts on stock pages by TradingView.' }),
+      el('span', { text: 'For information only. Not investment advice.' })));
     optional('status.json').then((st) => {
-      if (!st) return;
+      if (!st) { status.lastChild.textContent = 'Status unavailable.'; return; }
       watchForNewData(st.built);
       const built = new Date(st.built);
       const stale = (Date.now() - built.getTime()) / 36e5 > 30;
-      foot.append(el('div', null,
-        'Prices as of the ' + fmt.dateLong(st.asof) + ' close · updated ' + built.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }),
-        stale ? el('span', { class: 'pill warn', style: { marginLeft: '8px' }, text: 'Data is more than a day old' }) : null,
-        el('br'),
-        'Data: Nasdaq, Yahoo Finance, CNN, FRED, BLS, the Federal Reserve, State Street. Charts on stock pages by TradingView. For information only, not investment advice.'));
+      const ok = (st.sources || []).filter((x) => x.ok).length;
+      status.replaceChildren(el('h4', { text: 'Data' }),
+        el('p', null, `Prices as of the ${fmt.dateLong(st.asof)} close. Updated ${built.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`),
+        el('p', null, `${fmt.int(st.items)} symbols · ${ok} of ${(st.sources || []).length} sources working` + (st.days_with_success ? ` · ${st.days_with_success} day${st.days_with_success === 1 ? '' : 's'} of history` : '')),
+        ...(stale ? [el('p', null, el('span', { class: 'pill warn', text: 'Data is more than a day old' }))] : []));
     });
+    return foot;
   }
 
   /* The data is rebuilt once each weekday after the close. A tab left open checks every 10 minutes,
@@ -554,7 +651,8 @@ const PW = (() => {
   async function boot(active, render) {
     frame(active);
     const main = document.querySelector('main');
-    main.replaceChildren(el('div', { class: 'loading', text: 'Loading market data…' }));
+    main.replaceChildren(el('div', { class: 'loading', 'aria-label': 'Loading' }, el('div', { class: 'skeleton', style: { width: '40%', height: '28px' } }),
+      el('div', { class: 'skeleton', style: { width: '65%' } }), el('div', { class: 'grid cols-3' }, [1, 2, 3].map(() => el('div', { class: 'skeleton block' })))));
     try {
       await render(main);
     } catch (e) {
@@ -700,7 +798,7 @@ const PW = (() => {
   }
 
   return {
-    watch, star, picker, findings, columns, ask: askClaude,
+    watch, star, picker, findings, columns, ask: askClaude, icon, logo,
     el, svg, append, fmt, cls, signed, isNum, todayISO, addDays, daysBetween,
     json, optional, screener, dates, hist, hists, settings, saveSettings, isDark, css,
     boot, toast, copy, claude, tip, untip, tipRow, drawn, redraw,

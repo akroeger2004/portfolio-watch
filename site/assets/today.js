@@ -148,7 +148,7 @@ PW.boot('today.html', async (main) => {
   // ---------- data status ----------
   if (st) {
     const nextRun = nextRunText();
-    main.append(el('section', { class: 'card section' }, el('div', { class: 'card-head' }, el('h2', { text: 'Data status' }),
+    main.append(el('section', { class: 'card section', id: 'status' }, el('div', { class: 'card-head' }, el('h2', { text: 'Data status' }),
       el('span', { class: 'muted small', text: nextRun })),
     el('div', { class: 'kpi-row', style: { marginBottom: '10px' } },
       el('div', null, el('div', { class: 'k', text: 'Last run' }), el('div', { class: 'v', text: new Date(st.run_time || st.built).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) })),
