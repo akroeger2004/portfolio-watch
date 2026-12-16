@@ -6,6 +6,7 @@ PW.boot('index.html', async (main) => {
   const today = (cal && cal.today) || PW.todayISO();
   const p = PF.load();
   let calcText = '';  // the deposit calculator's latest result, for Ask Claude
+  let calcWhatIf = '';  // the what-if sliders' latest result
   const pts0 = (x) => (Math.abs(x) < 0.05 ? 0 : x);  // weight changes that round to 0.0 points
   main.replaceChildren();
 
@@ -206,6 +207,7 @@ PW.boot('index.html', async (main) => {
   perfTile.querySelector('.foot').textContent = `S&P 500 ${fmt.signedPct(first.spyRet, 1)} · today's shares, held ${since ? 'since ' + sinceLabel : 'all year'}`;
   const hist = await PF.history(v, { days: 600 });
   main.insertBefore(insightsCard(first), grid3);
+  grid3.after(explorerCard(), whatIfCard(hist));
   v.rows.forEach((r) => {
     const c = hist.H[r.s] && hist.H[r.s].c;
     if (c && sparkCells[r.s]) sparkCells[r.s].replaceChildren(PW.spark(c.slice(-126)));
@@ -265,7 +267,7 @@ PW.boot('index.html', async (main) => {
 
   PW.claude.page = () => 'I am on the Portfolio page. Checks it shows:\n' + fl.map((f) => `- ${f.title}: ${f.detail}`).join('\n') +
     (upcoming.length ? '\nComing up:\n' + upcoming.slice(0, 8).map((u) => `- ${u.title}. ${u.detail}`).join('\n') : '') +
-    '\n' + perfText + (since ? ` I started investing in ${sinceLabel}.` : '') + (calcText ? '\n' + calcText : '');
+    '\n' + perfText + (since ? ` I started investing in ${sinceLabel}.` : '') + (calcText ? '\n' + calcText : '') + (calcWhatIf ? '\n' + calcWhatIf : '');
 
   // ---------- deposit calculator ----------
 
@@ -453,6 +455,173 @@ PW.boot('index.html', async (main) => {
     return card;
   }
 
+  // ---------- explorer: a zoomable sunburst of holdings, sectors and companies ----------
+  function explorerCard() {
+    const card = el('section', { class: 'card section' });
+    if (!lt) return card;
+    const idx = lt.idx || {};
+    const PALETTE = ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6', '--c7', '--c8'];
+    const secName = (k) => PF.SECTOR_KEYS[k] || k;
+    const tree = { name: 'Your portfolio', value: 0, children: [] };
+    v.rows.filter((r) => r.value > 0).forEach((r, i) => {
+      const node = { name: r.s, t: r.s, value: r.value, color: PW.css(PALETTE[i % 8]), children: [] };
+      const w = PF.SP500_FUNDS.includes(r.s) ? idx.sp500 : PF.NDX_FUNDS.includes(r.s) ? idx.ndx : null;
+      if (r.type !== 'etf') node.children.push({ name: (r.row && r.row.sec) || 'Other', value: r.value, children: [{ name: r.s, t: r.s, value: r.value }] });
+      else if (w && Object.keys(w).length) {
+        const tot = Object.values(w).reduce((a, b) => a + b, 0);
+        const bySec = new Map();
+        Object.entries(w).forEach(([u, x]) => { const k = (S.by[u] && S.by[u].sec) || 'Other'; const g = bySec.get(k) || []; g.push([u, (r.value * x) / tot]); bySec.set(k, g); });
+        bySec.forEach((list, k) => {
+          list.sort((a, b) => b[1] - a[1]);
+          const top = list.slice(0, 8).map(([u, val]) => ({ name: u, t: u, value: val }));
+          const rest = list.slice(8).reduce((a, [, val]) => a + val, 0);
+          if (rest > 0) top.push({ name: `${list.length - 8} more`, value: rest });
+          node.children.push({ name: k, value: list.reduce((a, [, val]) => a + val, 0), children: top });
+        });
+      } else {
+        node.children.push({ name: (r.row && r.row.ind) || 'Fund', value: r.value });
+      }
+      node.children.sort((a, b) => b.value - a.value);
+      tree.children.push(node);
+    });
+    if (v.cash > 0) tree.children.push({ name: 'Cash', value: v.cash, color: PW.css('--ink-3') });
+    tree.value = tree.children.reduce((a, c) => a + c.value, 0);
+    const parentOf = new Map();
+    const walk = (n, depth, color) => { n.depth = depth; n.color = n.color || color; (n.children || []).forEach((c) => { parentOf.set(c, n); walk(c, depth + 1, n.color); }); };
+    walk(tree, 0, PW.css('--ink-3'));
+    const host = el('div', { class: 'sunburst', style: { display: 'flex', justifyContent: 'center' } });
+    const side = el('div');
+    card.append(el('div', { class: 'card-head' }, el('h2', { text: 'Explore your money' }),
+      el('span', { class: 'muted small', text: 'Inner ring: your holdings. Then the sectors inside them, then the companies. Click any slice to zoom in; click the center to zoom out.' })),
+    el('div', { class: 'grid cols-2', style: { alignItems: 'center' } }, host, side));
+    let root = tree;
+    const total = v.total || 1;
+    function draw() {
+      const size = Math.min(520, Math.max(300, host.clientWidth || 480)), cx = size / 2, cy = size / 2;
+      const rings = 3, r0 = size * 0.17, rw = (size / 2 - r0 - 4) / rings;
+      const g = PW.svg('svg', { width: size, height: size, role: 'img', 'aria-label': 'Sunburst of your holdings, sectors and companies' });
+      const arc = (a0, a1, ri, ro) => {
+        const large = a1 - a0 > Math.PI ? 1 : 0;
+        const p = (a, r) => `${(cx + r * Math.sin(a)).toFixed(2)} ${(cy - r * Math.cos(a)).toFixed(2)}`;
+        if (a1 - a0 >= Math.PI * 2 - 1e-6) a1 = a0 + Math.PI * 2 - 1e-4;
+        return `M${p(a0, ro)}A${ro} ${ro} 0 ${large} 1 ${p(a1, ro)}L${p(a1, ri)}A${ri} ${ri} 0 ${large} 0 ${p(a0, ri)}Z`;
+      };
+      const lay = (n, a0, a1, level) => {
+        if (level > rings) return;
+        const kids = n.children || [];
+        const sum = kids.reduce((a, c) => a + c.value, 0) || 1;
+        let a = a0;
+        kids.forEach((c) => {
+          const span = ((a1 - a0) * c.value) / sum;
+          if (span > 0.003) {
+            const path = PW.svg('path', { d: arc(a, a + span, r0 + (level - 1) * rw, r0 + level * rw), fill: c.color, opacity: String(1 - (level - 1) * 0.22) });
+            const trail = [];
+            for (let x = c; x && x !== tree; x = parentOf.get(x)) trail.unshift(x.name);
+            path.addEventListener('pointermove', (e) => PW.tip(e, el('div', { class: 't-head', text: trail.join(' › ') }),
+              PW.tipRow('Your money', fmt.money(c.value)), PW.tipRow('Share of portfolio', fmt.pct((c.value / total) * 100, 1)),
+              c.children ? el('div', { class: 'small muted', text: 'Click to zoom in' }) : c.t ? el('div', { class: 'small muted', text: 'Click to open ' + c.t }) : null));
+            path.addEventListener('pointerleave', PW.untip);
+            path.addEventListener('click', () => { PW.untip(); if (c.children && c.children.length) { root = c; draw(); } else if (c.t) location.href = 'stock.html?t=' + c.t; });
+            g.append(path);
+            if (span > 0.22 && level <= 2) {
+              const mid = a + span / 2, rr = r0 + (level - 0.5) * rw;
+              g.append(PW.svg('text', { x: cx + rr * Math.sin(mid), y: cy - rr * Math.cos(mid) + 4, 'text-anchor': 'middle', fill: '#fff', 'font-size': 11, 'font-weight': 700, 'pointer-events': 'none', text: c.name.length > 14 ? c.name.slice(0, 13) + '…' : c.name }));
+            }
+            lay(c, a, a + span, level + 1);
+          }
+          a += span;
+        });
+      };
+      lay(root, 0, Math.PI * 2, 1);
+      const center = PW.svg('circle', { cx, cy, r: r0 - 2, fill: PW.css('--surface'), style: root === tree ? null : 'cursor:zoom-out' });
+      center.addEventListener('click', () => { if (root !== tree) { root = parentOf.get(root) || tree; draw(); } });
+      g.append(center,
+        PW.svg('text', { class: 'center-t', x: cx, y: cy - 2, 'text-anchor': 'middle', 'font-size': 20, 'pointer-events': 'none', text: fmt.money(root.value, 0) }),
+        PW.svg('text', { class: 'center-s', x: cx, y: cy + 16, 'text-anchor': 'middle', 'pointer-events': 'none', text: root === tree ? 'everything' : root.name + (root !== tree ? ' · back ↑' : '') }));
+      host.replaceChildren(g);
+      // the side panel: what this level is made of
+      const kids = (root.children || []).slice().sort((a, b) => b.value - a.value);
+      side.replaceChildren(el('h3', { style: { marginBottom: '8px' }, text: root === tree ? 'Your holdings' : `Inside ${root.name}` }),
+        PW.bars(kids.slice(0, 14).map((c) => ({ label: c.name, value: (c.value / total) * 100, href: c.t ? 'stock.html?t=' + c.t : null, title: fmt.money(c.value) })),
+          { fmt: (x) => fmt.pct(x, 1), color: root === tree ? PW.css('--series-1') : root.color }),
+        el('p', { class: 'note', text: `Shares of your whole portfolio. ${root === tree ? '' : fmt.money(root.value) + ' in ' + root.name + ' (' + fmt.pct((root.value / total) * 100, 1) + ').'}` }));
+    }
+    PW.drawn(draw);
+    return card;
+  }
+
+  // ---------- what if: shocks priced with each holding's measured sensitivities ----------
+  function whatIfCard(hist) {
+    const card = el('section', { class: 'card section' });
+    const rows = v.rows.filter((r) => isNum(r.value) && r.value > 0);
+    const extra = ['^TNX', 'CL=F', 'SPY'];
+    const out = el('div'), bars = el('div');
+    card.append(el('div', { class: 'card-head' }, el('h2', { text: 'What if…' }),
+      el('span', { class: 'muted small', text: 'Move the sliders. Each holding responds by how it has actually moved with the market, rates and oil over the past year.' })));
+    const body = el('div', { class: 'grid cols-2' }, el('div', null, out), bars);
+    card.append(body);
+    PW.hists(extra).then((HX) => {
+      const H = { ...hist.H, ...HX };
+      const n = D.length, start = Math.max(1, n - 252);
+      const rets = (c) => { const o = []; for (let i = start; i < n; i++) o.push(c && isNum(c[i]) && isNum(c[i - 1]) ? c[i] / c[i - 1] - 1 : null); return o; };
+      const diffs = (c) => { const o = []; for (let i = start; i < n; i++) o.push(c && isNum(c[i]) && isNum(c[i - 1]) ? c[i] - c[i - 1] : null); return o; };
+      const slope = (yv, xv) => {
+        const pairs = yv.map((y, i) => [xv[i], y]).filter(([x, y]) => isNum(x) && isNum(y));
+        if (pairs.length < 60) return 0;
+        const mx = pairs.reduce((a, p) => a + p[0], 0) / pairs.length, my = pairs.reduce((a, p) => a + p[1], 0) / pairs.length;
+        let c = 0, vv = 0;
+        pairs.forEach(([x, y]) => { c += (x - mx) * (y - my); vv += (x - mx) ** 2; });
+        return vv ? c / vv : 0;
+      };
+      const mkt = rets(H.SPY && H.SPY.c), rate = diffs(H['^TNX'] && H['^TNX'].c), oil = rets(H['CL=F'] && H['CL=F'].c);
+      const sens = rows.map((r) => {
+        const rr = rets(H[r.s] && H[r.s].c);
+        return { s: r.s, value: r.value, beta: slope(rr, mkt), rate: slope(rr, rate), oil: slope(rr, oil) };
+      });
+      const comps = (lt ? lt.companies : []).slice(0, 15);
+      const st = { mkt: 0, rate: 0, oil: 0, co: comps[0] ? comps[0].s : '', coMove: 0 };
+      const slider = (label, key, min, max, step, show) => {
+        const val = el('b', { class: 'num', text: show(0) });
+        const input = el('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: '0', 'aria-label': label });
+        input.addEventListener('input', () => { st[key] = +input.value; val.textContent = show(st[key]); calc(); });
+        return el('div', { class: 'slider-row' }, el('span', { text: label }), input, val);
+      };
+      const coSel = el('select', { 'aria-label': 'Company' }, comps.map((c) => el('option', { value: c.s, text: `${c.s} (${fmt.money(c.value, 0)} of yours)` })));
+      coSel.addEventListener('change', () => { st.co = coSel.value; calc(); });
+      const coVal = el('b', { class: 'num', text: '0%' });
+      const coInput = el('input', { type: 'range', min: '-50', max: '50', step: '5', value: '0', 'aria-label': 'Company move' });
+      coInput.addEventListener('input', () => { st.coMove = +coInput.value; coVal.textContent = fmt.signedPct(st.coMove, 0); calc(); });
+      const totalBox = el('div');
+      out.append(totalBox,
+        slider('S&P 500 moves', 'mkt', -30, 30, 1, (x) => fmt.signedPct(x, 0)),
+        slider('10-year yield changes', 'rate', -1.5, 1.5, 0.25, (x) => (x > 0 ? '+' : '') + fmt.num(x, 2) + ' pts'),
+        slider('Oil moves', 'oil', -40, 40, 5, (x) => fmt.signedPct(x, 0)),
+        comps.length ? el('div', { class: 'slider-row' }, el('span', null, 'One company: ', coSel), coInput, coVal) : null,
+        el('p', { class: 'note', text: 'Sensitivities are regression slopes of each holding’s daily returns on the S&P 500 (beta), on daily changes in the 10-year yield, and on oil, over the past year. Effects are added together, so a combination is only a rough guide.' }));
+      function calc() {
+        const per = sens.map((x) => {
+          let d = x.value * (x.beta * st.mkt / 100 + x.rate * st.rate + x.oil * st.oil / 100);
+          return { s: x.s, d };
+        });
+        const co = comps.find((c) => c.s === st.co);
+        if (co && st.coMove) per.push({ s: co.s + ' (look-through)', d: (co.value * st.coMove) / 100 });
+        const dsum = per.reduce((a, x) => a + x.d, 0);
+        totalBox.replaceChildren(el('div', { class: 'muted small', text: 'Estimated value after' }),
+          el('div', { class: 'whatif-total', text: fmt.money(v.total + dsum) }),
+          el('div', { class: PW.cls(dsum), style: { fontWeight: 650, marginBottom: '8px' }, text: `${fmt.signedMoney(dsum)} (${fmt.signedPct((dsum / v.total) * 100, 1)})` }));
+        bars.replaceChildren(el('h3', { style: { marginBottom: '8px' }, text: 'Effect by holding' }),
+          PW.bars(per.map((x) => ({ label: x.s, value: x.d })), { fmt: (x) => fmt.signedMoney(x, 0) }),
+          el('h3', { style: { margin: '14px 0 8px' }, text: 'Measured sensitivities' }),
+          PW.table([{ key: 's', label: 'Holding' }, { key: 'beta', label: 'Market beta', num: true, fmt: (x) => fmt.num(x.beta, 2) },
+            { key: 'rate', label: '% per +1 pt yield', num: true, fmt: (x) => PW.signed(x.rate * 100, fmt.signedPct, 1) },
+            { key: 'oil', label: 'Oil beta', num: true, fmt: (x) => fmt.num(x.oil, 2) }], sens, { sort: 's', asc: true }));
+        calcWhatIf = `What-if: S&P ${fmt.signedPct(st.mkt, 0)}, 10y ${st.rate >= 0 ? '+' : ''}${st.rate} pts, oil ${fmt.signedPct(st.oil, 0)}${co && st.coMove ? `, ${co.s} ${fmt.signedPct(st.coMove, 0)}` : ''} → about ${fmt.signedMoney(dsum, 0)}.`;
+      }
+      calc();
+    });
+    return card;
+  }
+
   // ---------- watchlist ----------
   function drawWatch() {
     const list = PW.watch.list().map((t) => S.by[t]).filter(Boolean);
@@ -571,6 +740,25 @@ PW.boot('index.html', async (main) => {
       el('div', { class: 'd', text: fmt.date(iso, { day: 'numeric' }) }), el('div', { class: 'w', text: fmt.weekday(iso) }));
   }
 
+  // ---------- the S&P 500's last year behind the landing headline ----------
+  function heroLine(hero, M) {
+    const c = M && M.spy ? M.spy.c.slice(-252).filter(isNum) : [];
+    if (c.length < 30) return;
+    const W = 1000, H = 300, lo = Math.min(...c), hi = Math.max(...c);
+    const y = (v) => H - 16 - ((v - lo) / (hi - lo || 1)) * (H - 50);
+    const d = 'M' + c.map((v, i) => `${((i / (c.length - 1)) * W).toFixed(1)} ${y(v).toFixed(1)}`).join('L');
+    const svgEl = PW.svg('svg', { class: 'hero-line', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+      PW.svg('defs', null,
+        PW.svg('linearGradient', { id: 'heroGrad', x1: '0', x2: '1', y1: '0', y2: '0' }, PW.svg('stop', { offset: '0', 'stop-color': PW.css('--mood-1'), 'stop-opacity': '.35' }), PW.svg('stop', { offset: '1', 'stop-color': PW.css('--mood-2') })),
+        PW.svg('linearGradient', { id: 'heroFill', x1: '0', x2: '0', y1: '0', y2: '1' }, PW.svg('stop', { offset: '0', 'stop-color': PW.css('--mood-1'), 'stop-opacity': '.22' }), PW.svg('stop', { offset: '1', 'stop-color': PW.css('--mood-1'), 'stop-opacity': '0' }))),
+      PW.svg('path', { class: 'a', d: d + `L${W} ${H}L0 ${H}Z`, fill: 'url(#heroFill)' }),
+      PW.svg('path', { class: 'l', d }));
+    const last = c[c.length - 1];
+    const dot = el('i', { class: 'hero-dot', style: { left: 'calc(100% - 5px)', top: `calc(${(y(last) / H) * 100}% - 5px)` } });
+    const wrap = el('div', { class: 'hero-line-wrap', title: `S&P 500 (SPY), the last 12 months: ${fmt.signedPct((last / c[0] - 1) * 100, 1)}` }, svgEl, dot);
+    hero.prepend(wrap);
+  }
+
   // ---------- landing page (no holdings yet) ----------
   async function welcome() {
     const [M, ch] = await Promise.all([PW.optional('market.json'), PW.optional('changes.json')]);
@@ -598,6 +786,7 @@ PW.boot('index.html', async (main) => {
           stat('70+', 'fields per symbol'), stat('0', 'logins or API keys'))),
       snapshot));
     main.before(hero);
+    heroLine(hero, M);
 
     // what is inside, each card with a live number
     const sp = S.rows.filter((r) => (r.idx || '').includes('S') && isNum(r.chg));

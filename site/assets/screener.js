@@ -43,6 +43,7 @@ PW.boot('screener.html', async (main) => {
     etf: ['ETFs', ['t', 'n', 'ind', 'aum', 'er', 'yld', 'pm', 'pytd', 'py', 'avgvol', 'price', 'chg']],
     dividends: ['Dividends', ['t', 'n', 'sec', 'divy', 'divrate', 'exdiv', 'payout', 'pe', 'epsg', 'py', 'price', 'chg']],
     charts: ['Charts', ['t', 'n', 'price', 'chg']],
+    bubble: ['Bubble chart', ['t', 'n', 'price', 'chg']],
     custom: ['My columns', ['t', 'n', 'mcap', 'pe', 'fpe', 'revg', 'npm', 'pytd', 'rsi', 'upside', 'price', 'chg']],
   };
 
@@ -177,6 +178,10 @@ PW.boot('screener.html', async (main) => {
     st.p = +h.get('p') || 0;
     st.mine = h.get('mine') === '1';
     st.sig = h.get('sig') || '';
+    if (st.sig && !h.get('f')) {
+      const sg = SIGNALS.find((x) => x[0] === st.sig);
+      if (sg) { st.f = { ...sg[2].f }; st.s = sg[2].s; st.d = sg[2].d; }
+    }
     st.w = h.get('w') === '1';
     st.r = (h.get('r') || '').split(';').filter(Boolean).map((x) => { const [k, lo, hi] = x.split(':'); return { k, lo: lo === '' ? null : +lo, hi: hi === '' ? null : +hi }; })
       .filter((x) => C[x.k] && (isNum(x.lo) || isNum(x.hi)));
@@ -217,8 +222,13 @@ PW.boot('screener.html', async (main) => {
   const filtersBox = el('div', { class: 'filters' });
   const activeBox = el('div', { class: 'chips', style: { marginTop: '8px' } });
   let group = 'Descriptive';
+  const nlInput = el('input', { type: 'text', placeholder: 'Describe a screen: “profitable tech under $50B with dividends”, “oversold large caps”, “fast-growing healthcare near highs”', 'aria-label': 'Describe a screen in plain English' });
+  const understood = el('div', { class: 'understood' });
+  nlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') applyPlain(nlInput.value); });
   main.append(el('section', { class: 'card' },
-    el('div', { class: 'row', style: { marginBottom: '10px' } }, el('b', { text: 'Signals' }), signalsBox),
+    el('div', { class: 'nl-search', style: { marginBottom: '6px' } }, nlInput, el('button', { class: 'btn primary', type: 'button', style: { height: '40px' }, onclick: () => applyPlain(nlInput.value) }, 'Screen')),
+    understood,
+    el('div', { class: 'row', style: { margin: '12px 0 10px' } }, el('b', { text: 'Signals' }), signalsBox),
     el('div', { class: 'row', style: { marginBottom: '10px' } }, search,
       el('label', { class: 'check' }, mineBox, 'Only my holdings'), el('label', { class: 'check' }, watchBox, 'Only my watchlist ★'), el('span', { class: 'spacer' }),
       el('button', { class: 'btn small', onclick: saveScreen }, 'Save screen'),
@@ -363,6 +373,7 @@ PW.boot('screener.html', async (main) => {
 
   function drawTable() {
     if (st.v === 'charts') { drawCharts(); return; }
+    if (st.v === 'bubble') { drawBubbles(); return; }
     const keys = VIEWS[st.v][1];
     const pages = Math.max(1, Math.ceil(result.length / PAGE));
     st.p = Math.min(st.p, pages - 1);
@@ -392,6 +403,143 @@ PW.boot('screener.html', async (main) => {
     });
     return c;
   }
+  // ---------- plain English to filters ----------
+  function applyPlain(text) {
+    const q = ' ' + (text || '').toLowerCase().replace(/[,.;]/g, ' ') + ' ';
+    if (!q.trim()) return;
+    const f = {}, r = [], said = [];
+    const has = (re) => re.test(q);
+    const SEC = [[/\b(tech|technology|software|semis?|semiconductors?|chips?)\b/, 'Technology'], [/\b(health ?care|biotech|pharma|medical)\b/, 'Healthcare'],
+      [/\b(banks?|financials?|insurance|finance)\b/, 'Financial Services'], [/\b(energy|oil|gas)\b/, 'Energy'], [/\b(utilit(y|ies))\b/, 'Utilities'],
+      [/\b(real estate|reits?)\b/, 'Real Estate'], [/\b(industrials?|defense|aerospace|machinery)\b/, 'Industrials'], [/\b(materials?|mining|chemicals?)\b/, 'Basic Materials'],
+      [/\b(staples|consumer defensive|food|beverages?)\b/, 'Consumer Defensive'], [/\b(retail|consumer discretionary|consumer cyclical|autos?|restaurants?)\b/, 'Consumer Cyclical'],
+      [/\b(media|telecom|communication|internet)\b/, 'Communication Services']];
+    const secHit = SEC.find(([re]) => has(re));
+    if (secHit) { f.sec = secHit[1]; said.push('sector ' + secHit[1]); }
+    if (has(/\betfs?\b|\bfunds?\b/)) { f.type = 'etf'; said.push('ETFs'); } else if (has(/\bstocks?\b|\bcompan(y|ies)\b/)) { f.type = 'stock'; }
+    if (has(/\bs&p ?500\b|\bs&p\b/)) { f.idx = 'sp'; said.push('in the S&P 500'); } else if (has(/\bnasdaq ?100\b/)) { f.idx = 'ndx'; said.push('in the Nasdaq-100'); }
+    if (has(/\bmega ?caps?\b/)) { f.mcap = 'mega'; said.push('mega caps'); } else if (has(/\blarge ?caps?\b|\bbig compan/)) { f.mcap = 'olarge'; said.push('over $10B'); }
+    else if (has(/\bmid ?caps?\b/)) { f.mcap = 'mid'; said.push('$2B–$10B'); } else if (has(/\bsmall ?caps?\b/)) { f.mcap = 'small'; said.push('$300M–$2B'); }
+    else if (has(/\bmicro ?caps?\b|\bpenny\b/)) { f.mcap = 'micro'; said.push('micro caps'); }
+    const amt = (m) => parseFloat(m[1]) * ({ k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[(m[2] || '').toLowerCase()] || 1);
+    let m = q.match(/(?:under|below|less than|smaller than)\s+\$?(\d+(?:\.\d+)?)\s*([kmbt])\b/);
+    if (m) { r.push({ k: 'mcap', lo: null, hi: amt(m) }); said.push('market cap under ' + fmt.big(amt(m), true)); }
+    m = q.match(/(?:over|above|more than|bigger than|at least)\s+\$?(\d+(?:\.\d+)?)\s*([kmbt])\b/);
+    if (m) { r.push({ k: 'mcap', lo: amt(m), hi: null }); said.push('market cap over ' + fmt.big(amt(m), true)); }
+    m = q.match(/(?:price |priced |shares )?(?:under|below)\s+\$(\d+(?:\.\d+)?)(?!\s*[kmbt])\b/);
+    if (m) { r.push({ k: 'price', lo: null, hi: +m[1] }); said.push('price under $' + m[1]); }
+    if (has(/\bprofitable\b|\bmaking money\b|\bearnings positive\b/)) { f.pe = 'prof'; said.push('profitable'); }
+    if (has(/\bcheap\b|\bvalue\b|\bundervalued\b|\blow p\/?e\b/)) { f.pe = 'low'; said.push('P/E under 15'); }
+    if (has(/\bexpensive\b|\bhigh p\/?e\b/)) { f.pe = 'high'; said.push('P/E over 50'); }
+    if (has(/\bhigh dividends?\b|\bhigh yield\b|\bincome\b/)) { f.divy = 'o3'; said.push('dividend over 3%'); }
+    else if (has(/\bdividends?\b|\bpays? (a )?dividend/)) { f.divy = 'pos'; said.push('pays a dividend'); }
+    if (has(/\bfast[- ]growing\b|\bhigh growth\b|\bgrowth\b|\bgrowing\b/)) { f.revg = 'o20'; said.push('sales growth over 20%'); }
+    if (has(/\bhigh margins?\b|\bvery profitable\b/)) { f.npm = 'o20'; said.push('net margin over 20%'); }
+    if (has(/\blow debt\b|\bno debt\b/)) { f.de = 'u0.5'; said.push('debt/equity under 0.5'); }
+    if (has(/\boversold\b/)) { f.rsi = 'os'; said.push('RSI under 30'); }
+    if (has(/\boverbought\b/)) { f.rsi = 'ob'; said.push('RSI over 70'); }
+    if (has(/\bnew highs?\b|\b52[- ]week highs?\b|\ball[- ]time highs?\b/)) { f.h52 = 'nh'; said.push('new 52-week high'); }
+    else if (has(/\bnear (their |its )?highs?\b/)) { f.h52 = 'w5'; said.push('within 5% of the high'); }
+    else if (has(/\bnew lows?\b|\b52[- ]week lows?\b/)) { f.h52 = 'nl'; said.push('new 52-week low'); }
+    else if (has(/\bbeaten[- ]down\b|\bcrushed\b|\bfallen\b|\bdown big\b/)) { f.h52 = 'b30'; said.push('30%+ below the high'); }
+    if (has(/\buptrend\b|\bmomentum\b|\btrending up\b|\bstrong trend\b/)) { f.s200 = 'above'; f.s50 = 'x200a'; said.push('above the 200-day, 50-day over 200-day'); }
+    if (has(/\bdowntrend\b|\btrending down\b/)) { f.s200 = 'below'; said.push('below the 200-day'); }
+    if (has(/\bgolden cross\b/)) { f.cross = 'golden'; said.push('golden cross'); }
+    if (has(/\blow volatility\b|\bsafe\b|\bstable\b|\bdefensive\b/)) { f.vol1m = 'u20'; said.push('volatility under 20%'); }
+    if (has(/\bvolatile\b|\bhigh volatility\b/)) { f.vol1m = 'o60'; said.push('volatility over 60%'); }
+    if (has(/\bshort squeeze\b|\bhighly shorted\b|\bhigh short\b/)) { f.shortf = 'o20'; said.push('short float over 20%'); }
+    if (has(/\banalysts? (like|love|buy)\b|\bstrong buy\b|\bbuy rated\b/)) { f.rec = 'buy'; said.push('analysts rate buy or better'); }
+    if (has(/\bupside\b|\bundervalued by analysts\b/)) { f.upside = 'o20'; said.push('target upside over 20%'); }
+    if (has(/\bunusual volume\b|\bheavy volume\b/)) { f.relvol = 'o2'; said.push('volume 2× normal'); }
+    if (has(/\bearnings (this|next) week\b|\breporting soon\b/)) { f.earn = 'week'; said.push('earnings in the next 7 days'); }
+    if (has(/\bipos?\b|\bnew listings?\b/)) { f.ipo = '1y'; said.push('IPO in the last year'); }
+    if (has(/\bgainers?\b|\bup today\b/)) { f.chg = 'up'; st.s = 'chg'; st.d = 'desc'; said.push('up today'); }
+    if (has(/\blosers?\b|\bdown today\b/)) { f.chg = 'down'; st.s = 'chg'; st.d = 'asc'; said.push('down today'); }
+    Object.keys(f).forEach((k) => { if (!FDEF[k] || !FDEF[k].opts[f[k]]) delete f[k]; });
+    st.f = f; st.r = r; st.sig = ''; st.p = 0;
+    understood.replaceChildren(said.length ? el('span', { text: 'Understood as:' }) : el('span', { text: 'No filters recognised. Try words like tech, profitable, under $50B, dividends, oversold, near highs, fast-growing.' }),
+      ...said.map((x) => el('span', { class: 'pill blue', text: x })));
+    render();
+  }
+
+  // ---------- bubble chart: each result a bubble, drag to select ----------
+  const AXES = { pe: 'P/E', fpe: 'Forward P/E', ps: 'Price/sales', revg: 'Sales growth %', epsg: 'EPS growth %', npm: 'Net margin %', roe: 'ROE %',
+    pytd: 'Perf YTD %', py: 'Perf 1Y %', pm: 'Perf 1M %', rsi: 'RSI (14)', vol1m: 'Volatility %', beta: 'Beta (1Y)', divy: 'Dividend %', upside: 'Target upside %', s200: 'vs 200-day %' };
+  const bub = { x: 'fpe', y: 'revg', c: 'chg', sel: null };
+  function drawBubbles() {
+    const axisSel = (key, label) => {
+      const sel = el('select', { 'aria-label': label }, Object.entries(AXES).map(([k, l]) => el('option', { value: k, selected: bub[key] === k, text: l })));
+      sel.addEventListener('change', () => { bub[key] = sel.value; bub.sel = null; drawBubbles(); });
+      return el('label', { class: 'row', style: { gap: '6px' } }, el('span', { class: 'muted small', text: label }), sel);
+    };
+    const colSel = el('select', { 'aria-label': 'Color' }, [['chg', 'Change today'], ['pm', 'Perf 1M'], ['pytd', 'Perf YTD'], ['py', 'Perf 1Y']].map(([k, l]) => el('option', { value: k, selected: bub.c === k, text: l })));
+    colSel.addEventListener('change', () => { bub.c = colSel.value; drawBubbles(); });
+    const pts = result.filter((r) => isNum(r[bub.x]) && isNum(r[bub.y]) && r.mcap > 0).sort((a, b) => b.mcap - a.mcap).slice(0, 700);
+    const host = el('div', { class: 'bubbles' });
+    const selBox = el('div', { style: { marginTop: '10px' } });
+    tableBox.replaceChildren(el('div', { class: 'row', style: { gap: '14px', marginBottom: '8px' } }, axisSel('x', 'Across'), axisSel('y', 'Up'),
+      el('label', { class: 'row', style: { gap: '6px' } }, el('span', { class: 'muted small', text: 'Color' }), colSel),
+      el('span', { class: 'muted small', text: `${pts.length} largest matches with both numbers · bubble size = market cap · drag to select` })), host, selBox);
+    pager.replaceChildren();
+    if (!pts.length) { host.append(el('div', { class: 'empty', text: 'No matches have both of these numbers.' })); return; }
+    const q = (arr, p) => { const a = arr.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.max(0, Math.round(p * (a.length - 1))))]; };
+    const xs = pts.map((r) => r[bub.x]), ys = pts.map((r) => r[bub.y]);
+    const x0 = q(xs, 0.03), x1 = q(xs, 0.97), y0 = q(ys, 0.03), y1 = q(ys, 0.97);
+    const W = Math.max(host.clientWidth || tableBox.clientWidth || 900, 500), H = 520, m = { l: 54, r: 16, t: 12, b: 40 };
+    const X = (v) => m.l + ((Math.max(x0, Math.min(x1, v)) - x0) / (x1 - x0 || 1)) * (W - m.l - m.r);
+    const Y = (v) => m.t + (1 - (Math.max(y0, Math.min(y1, v)) - y0) / (y1 - y0 || 1)) * (H - m.t - m.b);
+    const maxCap = Math.max(...pts.map((r) => r.mcap));
+    const R = (r) => 3 + 26 * Math.sqrt(r.mcap / maxCap);
+    const root = PW.svg('svg', { width: W, height: H, role: 'img', 'aria-label': `Bubble chart of ${AXES[bub.x]} against ${AXES[bub.y]}` });
+    PW.niceTicks(x0, x1, 6).forEach((t) => { if (t < x0 || t > x1) return; root.append(PW.svg('line', { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b, stroke: PW.css('--grid') }), PW.svg('text', { x: X(t), y: H - m.b + 16, 'text-anchor': 'middle', text: fmt.num(t, Math.abs(t) < 10 ? 1 : 0) })); });
+    PW.niceTicks(y0, y1, 5).forEach((t) => { if (t < y0 || t > y1) return; root.append(PW.svg('line', { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), stroke: PW.css('--grid') }), PW.svg('text', { x: m.l - 6, y: Y(t) + 4, 'text-anchor': 'end', text: fmt.num(t, Math.abs(t) < 10 ? 1 : 0) })); });
+    root.append(PW.svg('text', { x: (m.l + W - m.r) / 2, y: H - 6, 'text-anchor': 'middle', 'font-weight': 700, text: AXES[bub.x] + ' →' }),
+      PW.svg('text', { x: 14, y: m.t + (H - m.t - m.b) / 2, 'text-anchor': 'middle', 'font-weight': 700, transform: `rotate(-90 14 ${m.t + (H - m.t - m.b) / 2})`, text: AXES[bub.y] + ' →' }));
+    const lim = { chg: 3, pm: 10, pytd: 30, py: 40 }[bub.c];
+    const circles = pts.slice().reverse().map((r) => {
+      const c = PW.svg('circle', { class: 'b', cx: X(r[bub.x]), cy: Y(r[bub.y]), r: R(r), fill: PW.heat(r[bub.c], lim), 'fill-opacity': '.85' });
+      c.addEventListener('pointermove', (e) => PW.tip(e, el('div', { class: 't-head', text: `${r.t} · ${r.n}` }), PW.tipRow(AXES[bub.x], fmt.num(r[bub.x], 1)), PW.tipRow(AXES[bub.y], fmt.num(r[bub.y], 1)),
+        PW.tipRow('Market cap', fmt.big(r.mcap, true)), PW.tipRow(colSel.selectedOptions[0].text, fmt.signedPct(r[bub.c]))));
+      c.addEventListener('pointerleave', PW.untip);
+      c._r = r;
+      root.append(c);
+      if (R(r) > 13) root.append(PW.svg('text', { x: X(r[bub.x]), y: Y(r[bub.y]) + 4, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 700, 'pointer-events': 'none', 'font-size': 10.5, text: r.t }));
+      return c;
+    });
+    // drag a rectangle to select
+    let start = null, startOn = null;
+    const brush = PW.svg('rect', { class: 'brush', x: 0, y: 0, width: 0, height: 0, visibility: 'hidden' });
+    root.append(brush);
+    const at = (e) => { const b = root.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    root.addEventListener('pointerdown', (e) => { start = at(e); startOn = e.target; root.setPointerCapture(e.pointerId); });
+    root.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const [x, y] = at(e);
+      brush.setAttribute('x', Math.min(x, start[0])); brush.setAttribute('y', Math.min(y, start[1]));
+      brush.setAttribute('width', Math.abs(x - start[0])); brush.setAttribute('height', Math.abs(y - start[1])); brush.setAttribute('visibility', 'visible');
+    });
+    root.addEventListener('pointerup', (e) => {
+      if (!start) return;
+      const [x, y] = at(e);
+      const [ax, bx, ay, by] = [Math.min(x, start[0]), Math.max(x, start[0]), Math.min(y, start[1]), Math.max(y, start[1])];
+      start = null;
+      if (bx - ax < 6 && by - ay < 6) {  // a click, not a drag: open the bubble's stock, or clear the selection
+        brush.setAttribute('visibility', 'hidden');
+        if (startOn && startOn._r) { location.href = 'stock.html?t=' + startOn._r.t; return; }
+        circles.forEach((c) => c.classList.remove('dim')); selBox.replaceChildren(); return;
+      }
+      const chosen = circles.filter((c) => { const cx = +c.getAttribute('cx'), cy = +c.getAttribute('cy'); return cx >= ax && cx <= bx && cy >= ay && cy <= by; });
+      const set = new Set(chosen);
+      circles.forEach((c) => c.classList.toggle('dim', !set.has(c)));
+      const rows = chosen.map((c) => c._r).sort((a, b) => b.mcap - a.mcap);
+      selBox.replaceChildren(el('div', { class: 'row' }, el('b', { text: `${rows.length} selected` }),
+        el('button', { class: 'btn small primary', type: 'button', disabled: !rows.length, onclick: () => { location.href = 'compare.html?t=' + rows.slice(0, 8).map((r) => r.t).join(','); } }, 'Compare the largest 8'),
+        el('button', { class: 'btn small', type: 'button', onclick: () => { st.q = ''; picked.clear(); rows.slice(0, 8).forEach((r) => picked.add(r.t)); PW.toast('Ticked for Compare: ' + [...picked].join(', ')); } }, 'Tick for compare')),
+      el('div', { class: 'chips', style: { marginTop: '8px' } }, rows.slice(0, 40).map((r) => el('a', { class: 'chip', href: 'stock.html?t=' + r.t, title: r.n, text: `${r.t} ${fmt.signedPct(r[bub.c], 1)}` }))));
+    });
+    host.append(root);
+  }
+
   const CHARTS_PAGE = 48;
   function drawCharts() {
     const pages = Math.max(1, Math.ceil(result.length / CHARTS_PAGE));

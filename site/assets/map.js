@@ -29,6 +29,66 @@ PW.boot('map.html', async (main) => {
   fundSel.addEventListener('change', () => { fund = fundSel.value; zoom = ''; update(); });
   const fundWrap = el('span', { style: { display: universe === 'fund' ? '' : 'none' } }, fundSel);
   const movers = el('div', { class: 'grid cols-2 section' });
+  // time-lapse: replay the last 60 sessions' daily moves on the same boxes
+  const lapse = { data: null, i: null, timer: null, speed: 1 };
+  let tiles = [];
+  const playBtn = el('button', { class: 'play-btn', type: 'button', onclick: togglePlay }, '▶ Replay the last 60 days');
+  const scrub = el('input', { type: 'range', min: '0', max: '59', value: '59', 'aria-label': 'Replay day', style: { width: '240px' }, disabled: true });
+  const frameLabel = el('span', { class: 'frame-label' });
+  const exitBtn = el('button', { class: 'btn small', type: 'button', style: { display: 'none' }, onclick: stopReplay }, 'Back to live');
+  scrub.addEventListener('input', () => { pause(); showFrame(+scrub.value); });
+  const lapseRow = el('div', { class: 'row', style: { gap: '10px', marginBottom: '10px' } }, playBtn, scrub, frameLabel,
+    PW.seg([[1, '1×'], [2, '2×'], [4, '4×']], 1, (x) => { lapse.speed = x; if (lapse.timer) { pause(); play(); } }), exitBtn,
+    el('span', { class: 'spacer' }),
+    el('button', { class: 'btn small', type: 'button', title: 'Full screen', onclick: () => { const sec = box.closest('section'); if (document.fullscreenElement) document.exitFullscreen(); else if (sec && sec.requestFullscreen) sec.requestFullscreen(); } }, '⛶ Full screen'));
+  async function togglePlay() {
+    if (lapse.timer) { pause(); return; }
+    if (!lapse.data) {
+      playBtn.textContent = 'Loading…';
+      lapse.data = await PW.optional('maphistory.json');
+      if (!lapse.data) { playBtn.textContent = 'Replay unavailable'; return; }
+      scrub.max = String(lapse.data.dates.length - 1);
+    }
+    if (lapse.i == null || lapse.i >= lapse.data.dates.length - 1) lapse.i = 0;
+    scrub.disabled = false;
+    exitBtn.style.display = '';
+    play();
+  }
+  function play() {
+    playBtn.textContent = '❚❚ Pause';
+    showFrame(lapse.i);
+    lapse.timer = setInterval(() => {
+      if (lapse.i >= lapse.data.dates.length - 1) { pause(); return; }
+      showFrame(lapse.i + 1);
+    }, 520 / lapse.speed);
+  }
+  function pause() { clearInterval(lapse.timer); lapse.timer = null; playBtn.textContent = lapse.i != null && lapse.i < (lapse.data ? lapse.data.dates.length - 1 : 0) ? '▶ Resume' : '▶ Replay again'; }
+  function showFrame(i) {
+    if (!lapse.data) return;
+    lapse.i = i;
+    scrub.value = String(i);
+    const d = lapse.data.dates[i];
+    frameLabel.textContent = new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ` · day ${i + 1} of ${lapse.data.dates.length}`;
+    let up = 0, n = 0;
+    tiles.forEach(({ t, s }) => {
+      const arr = lapse.data.chg[s];
+      const v = arr ? arr[i] : null;
+      t.style.background = PW.heat(v, 3);
+      const pc = t.querySelector('.pc');
+      if (pc) pc.textContent = fmt.signedPct(v);
+      if (isNum(v)) { n++; if (v > 0) up++; }
+    });
+    sub.textContent = `Replaying ${fmt.dateLong(d)}: ${up} up, ${n - up} down (1-day change)`;
+  }
+  function stopReplay() {
+    pause();
+    lapse.i = null;
+    scrub.disabled = true;
+    exitBtn.style.display = 'none';
+    frameLabel.textContent = '';
+    playBtn.textContent = '▶ Replay the last 60 days';
+    draw();
+  }
   const groupsCard = el('section', { class: 'card section' });
   main.append(
     el('div', { class: 'page-head' }, el('div', null, el('h1', { text: 'Market map' }), sub)),
@@ -39,7 +99,7 @@ PW.boot('map.html', async (main) => {
         el('span', { class: 'muted small', text: 'Period' }), PW.seg(PERIODS, period, (p) => { period = p; update(); }),
         el('span', { class: 'muted small', text: 'Color' }), PW.seg([['abs', 'Change'], ['rel', 'vs S&P 500']], colorBy, (c) => { colorBy = c; update(); }),
         el('span', { class: 'muted small', text: 'Size' }), PW.seg([['cap', 'Market value'], ['dollar', 'Dollar volume'], ['equal', 'Equal']], sizeBy, (z) => { sizeBy = z; update(); })),
-      crumbs, box,
+      lapseRow, crumbs, box,
       el('div', { class: 'row', style: { marginTop: '8px' } }, legend, el('span', { class: 'spacer' }),
         el('span', { class: 'muted small', text: 'Click a sector name to zoom in; click a box for the stock page. Hover for a 6-month chart.' }))),
     groupsCard, movers);
@@ -100,6 +160,7 @@ PW.boot('map.html', async (main) => {
     const glist = [...groups.entries()].map(([name, list]) => ({ name, list: list.sort((a, b) => b.size - a.size), total: list.reduce((a, b) => a + b.size, 0) }))
       .sort((a, b) => b.total - a.total);
     const grects = PW.squarify(glist.map((g) => g.total), 0, 0, W, H);
+    tiles = [];
     const limit = colorBy === 'rel' ? LIMIT[period] * 0.7 : LIMIT[period];
     const nodes = [];
     glist.forEach((g, gi) => {
@@ -124,6 +185,7 @@ PW.boot('map.html', async (main) => {
         t.addEventListener('pointermove', (e) => hover(e, it, v));
         t.addEventListener('pointerleave', PW.untip);
         sec.append(t);
+        tiles.push({ t, s: it.r.t });
       });
       nodes.push(sec);
     });
@@ -134,6 +196,7 @@ PW.boot('map.html', async (main) => {
     const uLabel = UNIVERSES.find((u) => u[0] === universe)[1] + (universe === 'fund' ? ` (${fund})` : '');
     crumbs.replaceChildren(el('b', { text: uLabel }), ...(zoom ? [' › ', el('b', { text: zoom }), el('button', { class: 'btn small', type: 'button', style: { marginLeft: '8px' }, onclick: () => { zoom = ''; update(); } }, '← All sectors')] : []));
     drawSide(glist, uLabel);
+    if (lapse.i != null) showFrame(lapse.i);
   }
   const sparkCache = {};
   function hover(e, it, v) {

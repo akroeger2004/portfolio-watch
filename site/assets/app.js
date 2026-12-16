@@ -547,9 +547,9 @@ const PW = (() => {
       const [x, y] = pt(v, R + 11);
       s.append(svg('text', { x, y: y + 4, 'text-anchor': v < 45 ? 'end' : v > 55 ? 'start' : 'middle', 'font-size': 10, fill: css('--ink-3'), text: String(v) }));
     });
-    const [nx, ny] = pt(score, R - 6);
-    s.append(svg('line', { x1: cx, y1: cy, x2: nx, y2: ny, stroke: css('--ink'), 'stroke-width': 3, 'stroke-linecap': 'round' }));
-    s.append(svg('circle', { cx, cy, r: 7, fill: css('--ink') }));
+    const needle = svg('g', { class: 'needle', style: `transform-origin:${cx}px ${cy}px;--ang:${(180 * Math.max(0, Math.min(100, score))) / 100}deg` },
+      svg('line', { x1: cx, y1: cy, x2: cx - (R - 6), y2: cy, stroke: css('--ink'), 'stroke-width': 3, 'stroke-linecap': 'round' }));
+    s.append(needle, svg('circle', { cx, cy, r: 7, fill: css('--ink') }));
     return s;
   }
 
@@ -648,13 +648,16 @@ const PW = (() => {
     return el('a', { class: 'tick', href: 'stock.html?t=' + encodeURIComponent(sym), text: label || sym });
   }
 
+  const frameHooks = [], renderHooks = [];
   async function boot(active, render) {
     frame(active);
+    frameHooks.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
     const main = document.querySelector('main');
     main.replaceChildren(el('div', { class: 'loading', 'aria-label': 'Loading' }, el('div', { class: 'skeleton', style: { width: '40%', height: '28px' } }),
       el('div', { class: 'skeleton', style: { width: '65%' } }), el('div', { class: 'grid cols-3' }, [1, 2, 3].map(() => el('div', { class: 'skeleton block' })))));
     try {
       await render(main);
+      renderHooks.forEach((fn) => { try { fn(main); } catch (e) { console.error(e); } });
     } catch (e) {
       console.error(e);
       main.replaceChildren(el('div', { class: 'notice warn' }, 'Something went wrong loading this page: ' + e.message +
@@ -798,7 +801,8 @@ const PW = (() => {
   }
 
   return {
-    watch, star, picker, findings, columns, ask: askClaude, icon, logo,
+    watch, star, picker, findings, columns, ask: askClaude, icon, logo, PAGES, openSettings,
+    onFrame: (fn) => frameHooks.push(fn), onRender: (fn) => renderHooks.push(fn),
     el, svg, append, fmt, cls, signed, isNum, todayISO, addDays, daysBetween,
     json, optional, screener, dates, hist, hists, settings, saveSettings, isDark, css,
     boot, toast, copy, claude, tip, untip, tipRow, drawn, redraw,

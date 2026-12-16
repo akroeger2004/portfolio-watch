@@ -61,6 +61,7 @@ PW.boot('calendar.html', async (main) => {
       .concat([{ key: 'normal', label: 'Normal day', num: true, fmt: (r) => fmt.pct(r.normal, 2) }]), trows, { sort: 'value' })));
   }
 
+  let earnSoon = [];
   // ---------- earnings coming up that touch your money ----------
   const reportBy = {};
   cal.earnings.forEach(([s, d, w, est, n, q]) => { if (d >= today && !reportBy[s]) reportBy[s] = { s, d, w, est, n, q }; });
@@ -79,6 +80,7 @@ PW.boot('calendar.html', async (main) => {
     listBox.append(el('section', { class: 'card section' }, el('div', { class: 'card-head' }, el('h2', { text: 'Earnings coming up that touch your money' }),
       el('div', { class: 'row' }, el('span', { class: 'muted small', text: 'Next six weeks: companies you own directly, through your ETFs, or watch' }),
         PW.seg([[10, '$10+ of yours'], [0, 'All']], minExp, (x) => { minExp = x; draw(); }))), box));
+    earnSoon = list;
     const draw = () => box.replaceChildren(PW.table([
       { key: 'd', label: 'Date', fmt: (x) => `${fmt.date(x.d)} ${fmt.weekday(x.d)}` },
       { key: 'w', label: 'When', fmt: (x) => (x.w === 'amc' ? 'After close' : x.w === 'bmo' ? 'Before open' : '–') },
@@ -232,6 +234,54 @@ PW.boot('calendar.html', async (main) => {
         el('span', { class: 'ev earn', style: { display: 'inline', padding: '1px 5px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent)' }, text: 'Earnings (bold = yours; others are $100B+ S&P 500)' }), ' ',
         el('span', { style: { display: 'inline', padding: '1px 5px', borderRadius: '4px', background: 'var(--good-soft)', color: 'var(--up)' }, text: 'Your ex-dividend dates' }), ' ☀ before open · ☾ after close · ✓ beat · ✗ missed')),
     el('div', { class: 'month' }, ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((x) => el('div', { class: 'dow', text: x })), cells)));
+  }
+
+  // ---------- countdowns to what is next, sized by your typical swing ----------
+  {
+    const etInstant = (iso, hh, mm) => {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' }).formatToParts(new Date(iso + 'T12:00:00Z'));
+      const off = parseInt(((parts.find((x) => x.type === 'timeZoneName') || {}).value || 'GMT-5').replace('GMT', ''), 10) || -5;
+      return new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10), hh - off, mm));
+    };
+    const cards = [];
+    const seenType = new Set();
+    upcoming.forEach((e) => {
+      if (seenType.has(e.type) || cards.length >= 3) return;
+      seenType.add(e.type);
+      const [hh, mm] = e.type === 'fomc' ? [14, 0] : [8, 30];
+      const m = stats[e.type].mine;
+      cards.push({ what: types[e.type].name, when: etInstant(e.date, hh, mm), swing: m && m.n ? m.avgAbs : null, sub: types[e.type].time });
+    });
+    earnSoon.filter((x) => isNum(x.impact) && x.impact > 0).sort((a, b) => b.impact - a.impact).slice(0, 3)
+      .forEach((x) => cards.push({ what: `${x.s} earnings`, when: etInstant(x.d, x.w === 'amc' ? 16 : x.w === 'bmo' ? 8 : 9, x.w === 'amc' ? 5 : x.w === 'bmo' ? 0 : 30), swing: x.impact, sub: x.w === 'amc' ? 'after the close' : x.w === 'bmo' ? 'before the open' : 'time not confirmed', href: 'stock.html?t=' + x.s }));
+    cards.sort((a, b) => a.when - b.when);
+    const maxSwing = Math.max(1, ...cards.map((c) => c.swing || 0));
+    const nodes = cards.map((c) => {
+      const clock = el('div', { class: 'clock' });
+      const node = el(c.href ? 'a' : 'div', { class: 'countdown', href: c.href || null, style: c.href ? { textDecoration: 'none' } : null },
+        el('div', { class: 'what', text: c.what }),
+        el('div', { class: 'when', text: c.when.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' · ' + c.sub }),
+        clock,
+        el('div', { class: 'swing', text: isNum(c.swing) ? `Typical swing for you: ±${fmt.money(c.swing, 0)}` : 'Add holdings to see your typical swing' }),
+        el('div', { class: 'bar' }, el('i', { style: { width: (isNum(c.swing) ? Math.max(6, (c.swing / maxSwing) * 100) : 4) + '%' } })));
+      node._tick = () => {
+        let ms = c.when - Date.now();
+        if (ms < 0) { clock.textContent = 'Now'; return; }
+        const d = Math.floor(ms / 864e5); ms -= d * 864e5;
+        const h = Math.floor(ms / 36e5); ms -= h * 36e5;
+        const mi = Math.floor(ms / 6e4); ms -= mi * 6e4;
+        const se = Math.floor(ms / 1e3);
+        clock.replaceChildren(String(d), el('small', { text: 'd' }), String(h).padStart(2, '0'), el('small', { text: 'h' }), String(mi).padStart(2, '0'), el('small', { text: 'm' }), String(se).padStart(2, '0'), el('small', { text: 's' }));
+      };
+      node._tick();
+      return node;
+    });
+    if (nodes.length) {
+      listBox.prepend(el('section', { class: 'section', style: { marginTop: '0', marginBottom: '16px' } },
+        el('div', { class: 'card-head' }, el('h2', { text: 'Counting down' }), el('span', { class: 'muted small', text: 'The next big moments for your money, in your local time. Bars compare how much each usually moves you.' })),
+        el('div', { class: 'countdowns' }, nodes)));
+      setInterval(() => nodes.forEach((n) => n._tick()), 1000);
+    }
   }
 
   PW.claude.page = () => 'I am on the Calendar page.\n' + notes.join('\n');

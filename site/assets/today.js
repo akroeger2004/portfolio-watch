@@ -16,6 +16,7 @@ PW.boot('today.html', async (main) => {
 
   // ---------- the market's day ----------
   const g = Object.fromEntries(M.gauges.map((x) => [x.s, x]));
+  main.append(briefing());
   const kpis = el('div', { class: 'kpi-row' }, ['^GSPC', '^IXIC', '^DJI', '^RUT', '^VIX', '^TNX', 'DX-Y.NYB', 'CL=F', 'GC=F', 'BTC-USD'].filter((s) => g[s]).map((s) =>
     el('div', null, el('div', { class: 'k', text: g[s].name }), el('div', { class: 'v', text: s === '^TNX' ? fmt.num(g[s].price, 2) + '%' : fmt.price(g[s].price) }), signed(g[s].chg))));
   const spRows = S.rows.filter((r) => (r.idx || '').includes('S') && isNum(r.chg));
@@ -167,6 +168,46 @@ PW.boot('today.html', async (main) => {
   }
 
   PW.claude.page = () => 'I am on the Today page.\n' + notes.join('\n');
+
+  // a written briefing: a headline and a deck worked out from the numbers
+  function briefing() {
+    const spx = g['^GSPC'], nas = g['^IXIC'], tnx = g['^TNX'], oil = g['CL=F'], vix = g['^VIX'];
+    if (!spx) return el('div');
+    const c = spx.chg;
+    const verb = c <= -1.5 ? 'Stocks tumbled' : c <= -0.6 ? 'Stocks slid' : c < -0.15 ? 'Stocks dipped' : c < 0.15 ? 'Stocks were little changed' : c < 0.6 ? 'Stocks edged higher' : c < 1.5 ? 'Stocks rose' : 'Stocks rallied';
+    const secs = M.sectors.filter((x) => isNum(x.chg)).slice().sort((a, b2) => a.chg - b2.chg);
+    const lead = c < 0 ? secs[0] : secs[secs.length - 1];
+    const sp = S.rows.filter((r) => (r.idx || '').includes('S') && isNum(r.chg));
+    const down = sp.filter((r) => r.chg < 0).length, upN = sp.length - down;
+    const breadthWord = c < 0 ? (down / sp.length > 0.75 ? 'a broad selloff' : 'the decline') : (upN / sp.length > 0.75 ? 'a broad rally' : 'the gains');
+    let mood = '';
+    if (fg) {
+      const prev = fg.previous.close, sc = fg.score;
+      const zone = sc < 25 ? 'extreme fear' : sc < 45 ? 'fear' : sc <= 55 ? 'neutral' : sc < 75 ? 'greed' : 'extreme greed';
+      mood = sc < 45 ? (sc < prev - 0.5 ? `fear deepened to ${Math.round(sc)}` : sc > prev + 0.5 ? `fear eased to ${Math.round(sc)}` : `sentiment held at ${Math.round(sc)} (${zone})`)
+        : sc > 55 ? (sc > prev + 0.5 ? `greed grew to ${Math.round(sc)}` : sc < prev - 0.5 ? `greed cooled to ${Math.round(sc)}` : `sentiment held at ${Math.round(sc)} (${zone})`)
+          : `sentiment sat at a neutral ${Math.round(sc)}`;
+    }
+    const sorted = sp.slice().sort((a, b2) => b2.chg - a.chg);
+    const best = sorted[0], worst = sorted[sorted.length - 1];
+    const h1 = el('h2', { class: 'headline' }, `${verb} as `, el('em', { text: lead ? lead.name.toLowerCase() : 'the market' }), ` led ${breadthWord}` + (mood ? `; ${mood}` : '') + '.');
+    const bits = [
+      `The S&P 500 closed ${c >= 0 ? 'up' : 'down'} ${fmt.pct(Math.abs(c), 2)} at ${fmt.num(spx.price, 2)}` + (nas ? ` and the Nasdaq ${nas.chg >= 0 ? 'gained' : 'lost'} ${fmt.pct(Math.abs(nas.chg), 2)}` : '') + '.',
+      `${down} of ${sp.length} S&P 500 stocks fell` + (lead ? `, with ${lead.name} ${fmt.signedPct(lead.chg, 2)}` : '') + '.',
+      best && worst ? `${best.n.replace(/,? (Inc|Corporation|Corp|Co|Ltd|plc|Holdings).*$/i, '')} (${best.t}) led gainers at ${fmt.signedPct(best.chg, 1)}; ${worst.n.replace(/,? (Inc|Corporation|Corp|Co|Ltd|plc|Holdings).*$/i, '')} (${worst.t}) fell the most at ${fmt.signedPct(worst.chg, 1)}.` : '',
+      tnx ? `The 10-year yield ${tnx.chg > 0 ? 'rose' : tnx.chg < 0 ? 'slipped' : 'held'} to ${fmt.num(tnx.price, 2)}%` + (oil ? `, oil ${oil.chg >= 0 ? 'climbed' : 'fell'} ${fmt.pct(Math.abs(oil.chg), 1)}` : '') + (vix ? ` and the VIX ${vix.chg >= 0 ? 'rose' : 'eased'} to ${fmt.num(vix.price, 1)}` : '') + '.' : '',
+    ].filter(Boolean);
+    let mine = null;
+    if (v && v.rows.length) {
+      const mover = v.rows.filter((r) => isNum(r.day)).sort((a, b2) => Math.abs(b2.day) - Math.abs(a.day))[0];
+      mine = el('p', { class: 'deck', style: { marginTop: '10px', color: 'var(--ink)' } }, el('b', { text: 'Your holdings: ' }),
+        el('span', { class: PW.cls(v.day), text: `${fmt.signedMoney(v.day)} (${fmt.signedPct(v.dayPct)})` }),
+        mover ? ` · biggest mover ${mover.s} ${fmt.signedMoney(mover.day)} (${fmt.signedPct(mover.chg)}).` : '.');
+    }
+    const day = new Date(S.asof + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    notes.unshift('Headline: ' + h1.textContent + ' ' + bits.join(' '));
+    return el('section', { class: 'briefing' }, el('div', { class: 'dateline', text: `${day} · Market close` }), h1, el('p', { class: 'deck', text: bits.join(' ') }), mine);
+  }
 
   function noteFor(r) {
     const bits = [];

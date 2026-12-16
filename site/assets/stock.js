@@ -82,6 +82,41 @@ PW.boot('', async (main) => {
   notes.push(`${t} (${r.n}), ${r.type === 'etf' ? 'ETF' : r.sec + ' / ' + r.ind}. Snapshot: ` + pairs.map(([l, v]) => `${l} ${v}`).join(', ') +
     `. Performance: 1W ${SP(r.pw)}, 1M ${SP(r.pm)}, 3M ${SP(r.pq)}, YTD ${SP(r.pytd)}, 1Y ${SP(r.py)}. vs 50-day ${SP(r.s50)}, vs 200-day ${SP(r.s200)}, from 52-week high ${SP(r.h52)}.`);
 
+  // ---------- letter grades against sector peers ----------
+  if (r.type === 'stock' && r.sec) {
+    const peers = S.rows.filter((x) => x.type === 'stock' && x.sec === r.sec && x.mcap >= 3e8);
+    const pctile = (k, higher, ok) => {
+      const val = r[k];
+      const arr = peers.map((x) => x[k]).filter((x) => isNum(x) && (!ok || ok(x)));
+      if (!isNum(val) || (ok && !ok(val)) || arr.length < 15) return null;
+      const p = (arr.filter((x) => x < val).length / arr.length) * 100;
+      return higher ? p : 100 - p;
+    };
+    const pos = (x) => x > 0;
+    const G = [
+      ['Valuation', 'Cheaper than sector peers scores higher', [['fpe', false, pos, 'Forward P/E'], ['ps', false, pos, 'Price/sales'], ['evebitda', false, pos, 'EV/EBITDA'], ['pb', false, pos, 'Price/book']]],
+      ['Growth', 'Sales and earnings growth against peers', [['revg', true, null, 'Sales growth'], ['epsg', true, null, 'EPS growth']]],
+      ['Profitability', 'Margins and returns against peers', [['npm', true, null, 'Net margin'], ['om', true, null, 'Operating margin'], ['roe', true, null, 'Return on equity'], ['gm', true, null, 'Gross margin']]],
+      ['Momentum', 'Price trend against peers', [['pq', true, null, '3-month return'], ['ph', true, null, '6-month return'], ['py', true, null, '1-year return'], ['s200', true, null, 'vs 200-day']]],
+      ['Safety', 'Steadier and less indebted scores higher', [['vol1m', false, null, 'Volatility'], ['beta', false, null, 'Beta'], ['dd', true, null, 'Drop from high'], ['de', false, null, 'Debt/equity']]],
+    ];
+    const letter = (sc) => (sc >= 90 ? 'A+' : sc >= 80 ? 'A' : sc >= 70 ? 'A-' : sc >= 62 ? 'B+' : sc >= 54 ? 'B' : sc >= 46 ? 'B-' : sc >= 38 ? 'C+' : sc >= 30 ? 'C' : sc >= 20 ? 'C-' : sc >= 10 ? 'D' : 'F');
+    const colorOf = (l) => ({ A: '#059669', B: '#0d9488', C: '#d97706', D: '#dc2626', F: '#991b1b' }[l[0]]);
+    const cards = G.map(([name, about, metrics]) => {
+      const parts = metrics.map(([k, hi, ok, label]) => [label, pctile(k, hi, ok)]).filter(([, v2]) => isNum(v2));
+      if (!parts.length) return el('div', { class: 'grade' }, el('div', { class: 'g', style: { background: PW.css('--ink-3') }, text: '–' }), el('div', { class: 'gl', text: name }), el('div', { class: 'gs', text: 'Not enough data' }));
+      const sc = parts.reduce((a, [, v2]) => a + v2, 0) / parts.length;
+      const l = letter(sc);
+      const card = el('div', { class: 'grade', title: parts.map(([lab, v2]) => `${lab}: better than ${Math.round(v2)}% of peers`).join('\n') },
+        el('div', { class: 'g', style: { background: colorOf(l) }, text: l }), el('div', { class: 'gl', text: name }), el('div', { class: 'gs', text: `${Math.round(sc)}/100 · ${about}` }));
+      notes.push(`${name} grade ${l} (${Math.round(sc)}/100 vs ${peers.length} ${r.sec} peers).`);
+      return card;
+    });
+    main.append(el('section', { class: 'card section' }, el('div', { class: 'card-head' }, el('h2', { text: 'Scorecard' }),
+      el('span', { class: 'muted small', text: `Grades against ${peers.length} ${r.sec} companies over $300M. Hover a grade for the details.` })),
+    el('div', { class: 'grades' }, cards)));
+  }
+
   // ---------- price history with averages and earnings ----------
   const grid = el('div', { class: 'grid cols-2 section' });
   const priceBox = el('div');
@@ -194,6 +229,7 @@ PW.boot('', async (main) => {
         el('div', null, el('div', { class: 'k', text: 'Average target' }), el('div', { class: 'v', text: fmt.money(r.target) })),
         el('div', null, el('div', { class: 'k', text: 'Upside' }), el('div', { class: 'v' }, signed(r.upside, fmt.signedPct, 1))),
         el('div', null, el('div', { class: 'k', text: 'Forward EPS' }), el('div', { class: 'v', text: fmt.num(r.feps) }))),
+      targetRange(),
       an.length ? PW.table([
         { key: 'd', label: 'Noticed', fmt: (e) => fmt.date(e.d) },
         { key: 'rec', label: 'Rating', fmt: (e) => (isNum(e.rec0) && isNum(e.rec1) ? `${fmt.num(e.rec0)} → ${fmt.num(e.rec1)}` : '–') },
@@ -221,6 +257,14 @@ PW.boot('', async (main) => {
 
   PW.claude.page = () => `I am looking at ${t}.\n` + notes.filter(Boolean).join('\n');
 
+  function targetRange() {
+    if (!(r.tlo > 0 && r.thi > 0 && r.target > 0 && r.price > 0)) return null;
+    const lo = Math.min(r.tlo, r.price) * 0.96, hi = Math.max(r.thi, r.price) * 1.04;
+    const at = (x) => `${((x - lo) / (hi - lo)) * 100}%`;
+    const mk = (x, label, cls) => el('div', { class: 'mk ' + (cls || ''), style: { left: at(x) } }, el('i'), el('span', { text: label }));
+    return el('div', { style: { margin: '18px 0 12px' } }, el('div', { class: 'muted small', text: 'Analyst price targets: lowest, average and highest, against today’s price' }),
+      el('div', { class: 'trange' }, el('div', { class: 'track' }), mk(r.tlo, 'Low ' + fmt.money(r.tlo, 0)), mk(r.target, 'Avg ' + fmt.money(r.target, 0)), mk(r.thi, 'High ' + fmt.money(r.thi, 0)), mk(r.price, 'Now ' + fmt.money(r.price, 0), 'now')));
+  }
   function tileS(label, value, foot) {
     return el('div', { class: 'tile' }, el('div', { class: 'label', text: label }), el('div', { class: 'value', style: { fontSize: '20px' }, text: value }), foot ? el('div', { class: 'foot', text: foot }) : null);
   }

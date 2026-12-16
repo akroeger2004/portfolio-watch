@@ -36,11 +36,12 @@ PW.boot('insiders.html', async (main) => {
     PW.seg([['Buy', 'Buys'], ['Sale', 'Sales'], ['both', 'Both']], kind, (x) => { kind = x; draw(); }), roleSel, sizeSel,
     el('span', { class: 'muted small', text: '“Yours” = your holdings, the biggest companies inside your ETFs, and your watchlist.' }))));
   const clusterCard = el('section', { class: 'card section' });
+  const radarCard = el('section', { class: 'card section' });
   const grid = el('div', { class: 'grid cols-2 section' });
   const sectorCard = el('section', { class: 'card section' });
   const companyCard = el('section', { class: 'card section' });
   const latestCard = el('section', { class: 'card section' });
-  main.append(clusterCard, grid, sectorCard, companyCard, latestCard);
+  main.append(radarCard, clusterCard, grid, sectorCard, companyCard, latestCard);
   const notes = [];
 
   const inScope = (x) => (scope === 'sp' ? (x.r.idx || '').includes('S') : scope === 'mine' ? myCos.has(x.s) : true);
@@ -81,6 +82,7 @@ PW.boot('insiders.html', async (main) => {
       { key: 'pm', label: '1 month', num: true, sort: (c) => c.r.pm, fmt: (c) => signed(c.r.pm, fmt.signedPct, 1) },
       { key: 'h52', label: 'From 52W high', num: true, sort: (c) => c.r.h52, fmt: (c) => signed(c.r.h52, fmt.signedPct, 0) },
     ], clusters, { sort: 'who', limit: 25, empty: 'No cluster buys in this group.' }));
+    drawRadar(base, new Set(clusters.map((c) => c.s)));
     const buys = base.filter((x) => x.kind === 'Buy').sort((a, b) => (b.value || 0) - (a.value || 0)).slice(0, 15);
     const sales = base.filter((x) => x.kind === 'Sale').sort((a, b) => (b.value || 0) - (a.value || 0)).slice(0, 15);
     const small = tradeCols.filter((c) => ['d', 's', 'who', 'role', 'value', 'since'].includes(c.key));
@@ -112,6 +114,46 @@ PW.boot('insiders.html', async (main) => {
       `Cluster buys (last 30 days): ${clusters.slice(0, 10).map((c) => `${c.s} (${c.who.size} insiders, ${fmt.big(c.value, true)})`).join(', ') || 'none'}.`,
       `Biggest buys: ${buys.slice(0, 8).map((x) => `${x.s} ${x.who} (${x.role}) ${fmt.big(x.value, true)} on ${x.d}`).join('; ')}.`,
       `Biggest sales: ${sales.slice(0, 8).map((x) => `${x.s} ${x.who} (${x.role}) ${fmt.big(x.value, true)} on ${x.d}`).join('; ')}.`);
+  }
+
+  // the radar: every trade as a bubble, when (across) and how big (up), buys green and sales red
+  function drawRadar(base, clusterSet) {
+    const trades = base.filter((x) => (x.value || 0) >= 1e4).sort((a, b) => b.value - a.value).slice(0, 1500);
+    const host = el('div', { class: 'bubbles' });
+    radarCard.replaceChildren(el('div', { class: 'card-head' }, el('h2', { text: 'Insider radar' }),
+      el('span', { class: 'muted small' }, el('span', { class: 'legend-dot', style: { background: PW.css('--up-fill') } }), 'buys ',
+        el('span', { class: 'legend-dot', style: { background: PW.css('--down-fill'), marginLeft: '10px' } }), 'sales ',
+        el('span', { class: 'legend-dot', style: { background: 'transparent', boxShadow: `0 0 0 2px ${PW.css('--mood-1')}`, marginLeft: '10px' } }), 'cluster buy · click a bubble to follow that company')), host);
+    if (!trades.length) { host.append(el('div', { class: 'empty', text: 'No trades in this group.' })); return; }
+    PW.drawn(() => {
+      const W = Math.max(host.clientWidth || 900, 400), H = 340, m = { l: 58, r: 14, t: 10, b: 30 };
+      const t0 = new Date(feed.since + 'T12:00:00').getTime(), t1 = Date.now();
+      const X = (d) => m.l + ((new Date(d + 'T12:00:00').getTime() - t0) / (t1 - t0)) * (W - m.l - m.r);
+      const lv = (v) => Math.log10(Math.max(1e4, Math.min(1e9, v)));
+      const Y = (v) => m.t + (1 - (lv(v) - 4) / 5) * (H - m.t - m.b);
+      const maxV = trades[0].value;
+      const root = PW.svg('svg', { width: W, height: H, role: 'img', 'aria-label': 'Insider trades by date and size' });
+      [[1e4, '$10K'], [1e5, '$100K'], [1e6, '$1M'], [1e7, '$10M'], [1e8, '$100M'], [1e9, '$1B']].forEach(([v, l]) => {
+        root.append(PW.svg('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: PW.css('--grid') }), PW.svg('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end', text: l }));
+      });
+      for (let d = new Date(t0); d.getTime() <= t1; d.setMonth(d.getMonth() + 1, 1)) {
+        const iso = d.toISOString().slice(0, 10);
+        if (d.getTime() < t0) continue;
+        root.append(PW.svg('text', { x: X(iso), y: H - 8, 'text-anchor': 'middle', text: d.toLocaleDateString('en-US', { month: 'short' }) }));
+      }
+      trades.slice().reverse().forEach((x) => {
+        const r = 2.5 + 16 * Math.sqrt(x.value / maxV);
+        const cl = x.kind === 'Buy' && clusterSet.has(x.s);
+        const c = PW.svg('circle', { class: 'b', cx: X(x.d), cy: Y(x.value), r, fill: PW.css(x.kind === 'Buy' ? '--up-fill' : '--down-fill'), 'fill-opacity': x.kind === 'Buy' ? '.8' : '.45',
+          stroke: cl ? PW.css('--mood-1') : PW.css('--surface'), 'stroke-width': cl ? 2.5 : 1 });
+        c.addEventListener('pointermove', (e) => PW.tip(e, el('div', { class: 't-head', text: `${x.s} · ${x.r.n}` }), PW.tipRow(x.kind === 'Buy' ? 'Bought' : 'Sold', fmt.big(x.value, true)),
+          PW.tipRow('Who', `${x.who} (${x.role})`), PW.tipRow('Date', fmt.dateLong(x.d)), PW.tipRow('Stock since', fmt.signedPct(since(x), 1)), cl ? el('div', { class: 'small', text: 'Part of a cluster buy' }) : null));
+        c.addEventListener('pointerleave', PW.untip);
+        c.addEventListener('click', () => { PW.untip(); showCompany(x.s); document.getElementById('company') && document.getElementById('company').scrollIntoView({ behavior: 'smooth' }); });
+        root.append(c);
+      });
+      host.replaceChildren(root);
+    });
   }
 
   // one company's insiders on its price chart

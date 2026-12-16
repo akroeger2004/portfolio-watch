@@ -23,7 +23,7 @@ COLS = [
     "rec", "recn", "target", "upside",
     "pw", "pm", "pq", "ph", "pytd", "py", "p2y",
     "rsi", "s20", "s50", "s200", "h52", "l52", "dd", "vol1m", "beta", "beta5", "gap", "streak",
-    "gc", "dc", "nh", "nl", "earn", "earnt", "er", "aum", "yld", "ipo", "emp", "fd", "divrate", "exdiv",
+    "gc", "dc", "nh", "nl", "earn", "earnt", "er", "aum", "yld", "ipo", "emp", "fd", "divrate", "exdiv", "tlo", "thi",
 ]
 MIN_ETF_VOLUME = 20000
 
@@ -217,6 +217,9 @@ def build(args):
         q = quotes.get(s) or {}
         row[COLS.index("divrate")] = rnd(q.get("dividendRate") or q.get("trailingAnnualDividendRate") or None, 4)
         row[COLS.index("exdiv")] = next_ex.get(s)
+        f = fund_store.get(s) or {}
+        row[COLS.index("tlo")] = price_round(f.get("targetLo"))
+        row[COLS.index("thi")] = price_round(f.get("targetHi"))
         rows.append(row)
     write_json(run.out / "screener.json", {"asof": dates[-1], "built": utc_now(), "cols": COLS, "rows": rows})
     log(f"screener: {len(rows)} rows")
@@ -241,6 +244,7 @@ def build(args):
 
     # ---- daily snapshot, listings and analyst changes ----
     by_sym = {r[0]: dict(zip(COLS, r)) for r in rows}
+    write_json(run.out / "maphistory.json", map_history(dates, series, by_sym))
     snaps = st / "snapshots"
     new_today = gone_today = []
     if not args.limit and run.steps.get("stocks", {}).get("ok") and run.steps.get("quotes", {}).get("ok"):
@@ -408,7 +412,7 @@ def market_data(dates, series, tech, quotes, sp500, stocks, fred):
         q = quotes.get(etf) or {}
         sectors.append({"etf": etf, "name": name, "chg": rnd(q.get("regularMarketChangePercent")),
                         **{k: rnd(t.get(k)) for k in ("pw", "pm", "pq", "ph", "pytd", "py")},
-                        "rotation": calc.rotation(aligned(etf), spy, dates)})
+                        "rotation": calc.rotation(aligned(etf), spy, dates, weeks=26)})
     sp_series = [aligned(s) for s in sp500 if s in series]
     big = [aligned(s) for s, info in stocks.items() if s in series and (info.get("mcap") or 0) >= 3e8]
     days = 252
@@ -422,6 +426,26 @@ def market_data(dates, series, tech, quotes, sp500, stocks, fred):
     return {"asof": dates[-1], "gauges": gauges, "sectors": sectors, "breadth": breadth,
             "spy": {"dates": dates, "c": [price_round(c) for c in spy]},
             "fred": {k: v[-520:] for k, v in fred.items()}, "fredNames": macro.FRED_SERIES, "curveIds": macro.CURVE}
+
+
+def map_history(dates, series, by_sym, days=60):
+    """Daily percent changes for the last `days` sessions, for the map's time-lapse: index members,
+    stocks over $10B and the 200 largest ETFs."""
+    etfs = sorted((r for r in by_sym.values() if r.get("type") == "etf"), key=lambda r: -(r.get("mcap") or 0))[:200]
+    keep = {s for s, r in by_sym.items() if r.get("idx") or (r.get("type") == "stock" and (r.get("mcap") or 0) >= 1e10)}
+    keep |= {r["t"] for r in etfs}
+    ds = dates[-(days + 1):]
+    out = {}
+    for s in sorted(keep):
+        by = series.get(s)
+        if not by:
+            continue
+        vals = []
+        for i in range(1, len(ds)):
+            a, b = by.get(ds[i - 1]), by.get(ds[i])
+            vals.append(round((b / a - 1) * 100, 2) if a and b else None)
+        out[s] = vals
+    return {"dates": ds[1:], "chg": out}
 
 
 def insider_feed(store, today, days=90, keep=2500):

@@ -115,8 +115,20 @@ PW.boot('market.html', async (main) => {
   }
   drawSec();
   const rotBox = el('div');
+  const rotLen = Math.max(0, ...M.sectors.map((x) => x.rotation.length));
+  let rotUpto = rotLen, rotTimer = null;
+  const rotLabel = el('span', { class: 'frame-label' });
+  const rotScrub = el('input', { type: 'range', min: '5', max: String(rotLen), value: String(rotLen), 'aria-label': 'Week', style: { width: '200px' } });
+  const rotPlay = el('button', { class: 'play-btn', type: 'button', onclick: () => {
+    if (rotTimer) { clearInterval(rotTimer); rotTimer = null; rotPlay.textContent = '▶ Play 6 months'; return; }
+    if (rotUpto >= rotLen) rotUpto = 5;
+    rotPlay.textContent = '❚❚ Pause';
+    rotTimer = setInterval(() => { rotUpto++; rotScrub.value = String(rotUpto); drawRotation(rotBox, M.sectors); if (rotUpto >= rotLen) { clearInterval(rotTimer); rotTimer = null; rotPlay.textContent = '▶ Play again'; } }, 650);
+  } }, '▶ Play 6 months');
+  rotScrub.addEventListener('input', () => { rotUpto = +rotScrub.value; drawRotation(rotBox, M.sectors); });
   const rotCard = el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', { text: 'Sector rotation' }),
-    el('span', { class: 'muted small', text: 'Last 5 weeks, each sector against the S&P 500' })), rotBox,
+    el('span', { class: 'muted small', text: 'Each sector against the S&P 500, with its last 5 weeks as a trail' })),
+    el('div', { class: 'row', style: { marginBottom: '6px' } }, rotPlay, rotScrub, rotLabel), rotBox,
     el('div', { class: 'note', text: 'Right of center: the sector beat the S&P 500 over the last 13 weeks. Above center: its lead grew over the last 4 weeks. Sectors tend to circle clockwise: improving, leading, weakening, lagging.' }));
   grid.append(secCard, rotCard);
   main.append(grid);
@@ -159,8 +171,20 @@ PW.boot('market.html', async (main) => {
   // ---------- yields ----------
   const ygrid = el('div', { class: 'grid cols-2 section' });
   const curveBox = el('div'), spreadBox = el('div');
+  const curveDates = ((M.fred.DGS10 || []).map((x) => x[0])).slice(-500);
+  let curveAt = null, curveTimer = null;
+  const curveLabel = el('span', { class: 'frame-label' });
+  const curveScrub = el('input', { type: 'range', min: '0', max: String(Math.max(0, curveDates.length - 1)), value: String(Math.max(0, curveDates.length - 1)), 'aria-label': 'Curve date', style: { width: '200px' } });
+  const curvePlay = el('button', { class: 'play-btn', type: 'button', onclick: () => {
+    if (curveTimer) { clearInterval(curveTimer); curveTimer = null; curvePlay.textContent = '▶ Replay 2 years'; return; }
+    if (curveAt == null || curveAt >= curveDates.length - 1) curveAt = 0;
+    curvePlay.textContent = '❚❚ Pause';
+    curveTimer = setInterval(() => { curveAt = Math.min(curveDates.length - 1, curveAt + 5); curveScrub.value = String(curveAt); drawCurve(curveBox); if (curveAt >= curveDates.length - 1) { clearInterval(curveTimer); curveTimer = null; curvePlay.textContent = '▶ Replay again'; } }, 120);
+  } }, '▶ Replay 2 years');
+  curveScrub.addEventListener('input', () => { curveAt = +curveScrub.value; drawCurve(curveBox); });
   ygrid.append(
-    el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', { text: 'Treasury yield curve' }), el('span', { class: 'muted small', text: 'FRED' })), curveBox,
+    el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', { text: 'Treasury yield curve' }), el('span', { class: 'muted small', text: 'FRED' })),
+      el('div', { class: 'row', style: { marginBottom: '6px' } }, curvePlay, curveScrub, curveLabel), curveBox,
       el('div', { class: 'note', text: 'Yields by maturity today, a month ago and a year ago. When short yields sit above long ones (inverted), markets expect rate cuts, often because of slowing growth.' })),
     el('section', { class: 'card' }, el('h2', { text: 'Rates and credit' }), spreadBox,
       el('div', { class: 'note', text: 'The high-yield spread is the extra yield on junk bonds over Treasuries. It widens when investors worry about defaults.' })));
@@ -350,10 +374,13 @@ PW.boot('market.html', async (main) => {
 
   // ---------- drawing helpers ----------
   function drawRotation(host, sectors) {
+    const any = sectors.find((x) => x.rotation.length);
+    if (any) { const p = any.rotation[Math.min(rotUpto, any.rotation.length) - 1]; if (p) rotLabel.textContent = 'Week of ' + fmt.date(p.date, { month: 'short', day: 'numeric', year: 'numeric' }); }
     host.replaceChildren();
     host.classList.add('chart');
     const W = Math.max(host.clientWidth, 300), H = 360, m = 30;
-    const pts = sectors.flatMap((s) => s.rotation.slice(-5));
+    const slice = (r) => r.slice(Math.max(0, rotUpto - 5), rotUpto);
+    const pts = sectors.flatMap((s) => s.rotation);
     if (!pts.length) { host.append(el('div', { class: 'empty', text: 'Not enough history yet.' })); return; }
     const xm = Math.max(2, ...pts.map((p) => Math.abs(p.x))) * 1.15, ym = Math.max(1, ...pts.map((p) => Math.abs(p.y))) * 1.15;
     const X = (x) => m + ((x + xm) / (2 * xm)) * (W - 2 * m), Y = (y) => m + ((ym - y) / (2 * ym)) * (H - 2 * m);
@@ -368,7 +395,7 @@ PW.boot('market.html', async (main) => {
     s.append(PW.svg('text', { x: W - m, y: H - 10, 'text-anchor': 'end', text: 'Beating the S&P 500 →' }), PW.svg('text', { x: m, y: H - 10, text: '← Trailing it' }),
       PW.svg('text', { x: X(0), y: m - 10, 'text-anchor': 'middle', text: '↑ Lead growing' }));
     sectors.forEach((sec) => {
-      const r = sec.rotation.slice(-5);
+      const r = slice(sec.rotation);
       if (!r.length) return;
       s.append(PW.svg('polyline', { points: r.map((p) => `${X(p.x)},${Y(p.y)}`).join(' '), fill: 'none', stroke: PW.css('--ink-3'), 'stroke-width': 1.2, opacity: 0.45 }));
       r.slice(0, -1).forEach((p) => s.append(PW.svg('circle', { cx: X(p.x), cy: Y(p.y), r: 2, fill: PW.css('--ink-3') })));
@@ -395,8 +422,18 @@ PW.boot('market.html', async (main) => {
       const p = pts.filter((x) => x[0] <= target).pop();
       return p ? p[1] : null;
     };
-    const series = [[0, 'Today', PW.css('--series-1'), 2], [30, '1 month ago', PW.css('--series-2'), 1.5], [365, '1 year ago', PW.css('--ink-3'), 1.5]]
-      .map(([back, name, color, width]) => ({ name, color, width, values: ids.map((k) => at(k, back)) }));
-    PW.lineChart(host, { x: labels, xFmt: (d) => d, tipHead: (d) => d + ' Treasury', height: 240, yFmt: (v) => fmt.num(v, 1) + '%', tipFmt: (v) => fmt.num(v, 2) + '%', series, label: 'Treasury yield curve' });
+    const on = (k, day) => { const p = M.fred[k].filter((x) => x[0] <= day).pop(); return p ? p[1] : null; };
+    let series;
+    if (curveAt != null && curveDates[curveAt]) {
+      const day = curveDates[curveAt];
+      curveLabel.textContent = fmt.dateLong(day);
+      series = [{ name: fmt.dateLong(day), color: PW.css('--mood-1'), width: 2.5, values: ids.map((k) => on(k, day)) },
+        { name: 'Today', color: PW.css('--ink-3'), width: 1.5, values: ids.map((k) => at(k, 0)) }];
+    } else {
+      curveLabel.textContent = '';
+      series = [[0, 'Today', PW.css('--series-1'), 2], [30, '1 month ago', PW.css('--series-2'), 1.5], [365, '1 year ago', PW.css('--ink-3'), 1.5]]
+        .map(([back, name, color, width]) => ({ name, color, width, values: ids.map((k) => at(k, back)) }));
+    }
+    PW.lineChart(host, { x: labels, xFmt: (d) => d, tipHead: (d) => d + ' Treasury', height: 240, yMin: 3, yMax: 5.6, yFmt: (v) => fmt.num(v, 1) + '%', tipFmt: (v) => fmt.num(v, 2) + '%', series, label: 'Treasury yield curve' });
   }
 });

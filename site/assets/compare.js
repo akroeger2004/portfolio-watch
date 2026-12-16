@@ -8,6 +8,7 @@ PW.boot('compare.html', async (main) => {
   const fromUrl = (new URLSearchParams(location.search).get('t') || '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => S.by[x]);
   let syms = fromUrl.length ? fromUrl.slice(0, 8) : (ps && ps.v ? ps.v.rows.map((r) => r.s).filter((s) => S.by[s]).concat(['SPY']) : ['SPY', 'QQQ']).filter((x, i, a) => a.indexOf(x) === i).slice(0, 8);
   let period = '1y';
+  let customStart = null;
   const PERIODS = [['1m', '1M', 21], ['3m', '3M', 63], ['6m', '6M', 126], ['ytd', 'YTD', null], ['1y', '1Y', 252], ['2y', '2Y', 520]];
 
   main.replaceChildren();
@@ -16,7 +17,7 @@ PW.boot('compare.html', async (main) => {
     el('div', { class: 'sub', text: 'Up to eight stocks or ETFs side by side. Add with the lists or by typing; remove with ✕.' }))),
   el('section', { class: 'card' }, el('div', { class: 'row', style: { gap: '12px' } }, el('b', { text: 'Add' }),
     PW.picker(S, (t) => { if (!syms.includes(t)) { if (syms.length >= 8) { PW.toast('Eight at most. Remove one first.'); return; } syms.push(t); update(); } }, { exclude: () => syms }),
-    el('span', { class: 'spacer' }), PW.seg(PERIODS.map((p) => [p[0], p[1]]), period, (p) => { period = p; update(); })),
+    el('span', { class: 'spacer' }), PW.seg(PERIODS.map((p) => [p[0], p[1]]), period, (p) => { period = p; customStart = null; update(); })),
   el('div', { style: { marginTop: '10px' } }, chips)));
   const chartCard = el('section', { class: 'card section' });
   const tableCard = el('section', { class: 'card section' });
@@ -35,6 +36,7 @@ PW.boot('compare.html', async (main) => {
     const H = await PW.hists(syms);
     const p = PERIODS.find((x) => x[0] === period);
     let start = p[2] ? Math.max(0, D.length - p[2] - 1) : Math.max(0, D.findIndex((d) => d >= D[D.length - 1].slice(0, 4) + '-01-01') - 1);
+    if (customStart != null) start = customStart;
     const dates = D.slice(start);
     const series = syms.map((s, i) => {
       const c = (H[s] && H[s].c) || [];
@@ -43,7 +45,14 @@ PW.boot('compare.html', async (main) => {
       return { name: s, color: PW.css(COLORS[i]), values: slice.map((x) => (isNum(x) && base ? (x / base - 1) * 100 : null)), raw: slice };
     });
     const host = el('div');
-    chartCard.replaceChildren(el('div', { class: 'card-head' }, el('h2', { text: 'Performance' }), el('span', { class: 'muted small', text: `Percent change from the ${fmt.dateLong(dates[0])} close` })), host);
+    const startSlider = el('input', { type: 'range', min: '0', max: String(D.length - 15), value: String(start), 'aria-label': 'Start date', style: { width: '260px' } });
+    const startLabel = el('span', { class: 'frame-label', text: 'From ' + fmt.dateLong(dates[0]) });
+    startSlider.addEventListener('input', () => { startLabel.textContent = 'From ' + fmt.dateLong(D[+startSlider.value]); });
+    startSlider.addEventListener('change', () => { customStart = +startSlider.value; update(); });
+    const raceBox = el('div', { style: { position: 'relative', marginTop: '14px' } });
+    const raceBtn = el('button', { class: 'play-btn', type: 'button', onclick: () => race(series, dates, raceBox, raceBtn) }, '▶ Race them');
+    chartCard.replaceChildren(el('div', { class: 'card-head' }, el('h2', { text: 'Performance' }),
+      el('div', { class: 'row' }, el('span', { class: 'muted small', text: 'Drag to pick any start date:' }), startSlider, startLabel, raceBtn)), host, raceBox);
     PW.drawn(() => PW.lineChart(host, { x: dates, height: 320, zero: true, yFmt: (x) => fmt.num(x, 0) + '%', tipFmt: (x) => fmt.signedPct(x, 1), series }));
 
     // risk over the period
@@ -110,6 +119,51 @@ PW.boot('compare.html', async (main) => {
     notes = `Comparing ${syms.join(', ')} over ${p[1]} (from ${dates[0]}): ` + stats.map((x) => `${x.s} return ${fmt.signedPct(x.ret, 1)}, volatility ${fmt.pct(x.vol, 1)}, worst drop ${fmt.pct(x.mdd, 1)}`).join('; ') +
       '. Key numbers: ' + R.map((r) => `${r.t}: P/E ${fmt.num(r.pe, 1)}, fwd P/E ${fmt.num(r.fpe, 1)}, sales growth ${fmt.signedPct(r.revg, 1)}, net margin ${fmt.pct(r.npm, 1)}, 1Y ${fmt.signedPct(r.py, 1)}, RSI ${fmt.num(r.rsi, 0)}`).join('; ') + '.';
   }
+  // a bar-chart race of the return from the start date, day by day
+  let raceTimer = null;
+  function race(series, dates, box, btn) {
+    if (raceTimer) { clearInterval(raceTimer); raceTimer = null; btn.textContent = '▶ Race them'; return; }
+    const vals = series.map((s) => s.values.map((v, i) => (isNum(v) ? v : s.values.slice(0, i).reverse().find(isNum) ?? 0)));
+    const all = vals.flat();
+    const lo = Math.min(0, ...all), hi = Math.max(0, ...all), span = hi - lo || 1;
+    const rowH = 32;
+    box.style.height = (series.length * rowH + 30) + 'px';
+    const label = el('div', { class: 'frame-label', style: { position: 'absolute', right: '0', bottom: '0', fontSize: '22px', opacity: '.6' } });
+    const zero = el('div', { style: { position: 'absolute', top: '0', bottom: '30px', width: '1px', background: PW.css('--axis'), left: `calc(80px + (100% - 160px) * ${(0 - lo) / span})` } });
+    const rows = series.map((s) => {
+      const bar = el('div', { class: 'rb', style: { position: 'absolute', height: '20px', top: '6px', background: s.color } });
+      const val = el('b', { style: { position: 'absolute', right: '0', top: '6px', fontSize: '13px' } });
+      const row = el('div', { style: { position: 'absolute', left: '0', right: '0', height: rowH + 'px', transition: 'transform .35s ease' } },
+        el('span', { style: { position: 'absolute', left: '0', top: '7px', fontWeight: '700' }, text: s.name }), bar, val);
+      return { row, bar, val };
+    });
+    box.replaceChildren(zero, ...rows.map((r) => r.row), label);
+    let i = 1;
+    const inc = Math.max(1, Math.round(dates.length / 160));
+    btn.textContent = '❚❚ Stop';
+    const render = (k) => {
+      const now = vals.map((v) => v[Math.min(k, v.length - 1)]);
+      const order = now.map((v, j) => [v, j]).sort((a, b) => b[0] - a[0]).map(([, j]) => j);
+      order.forEach((j, rank) => {
+        const v = now[j], r = rows[j];
+        r.row.style.transform = `translateY(${rank * rowH}px)`;
+        const x0 = (Math.min(v, 0) - lo) / span, w = Math.abs(v) / span;
+        r.bar.style.left = `calc(80px + (100% - 160px) * ${x0})`;
+        r.bar.style.width = `calc((100% - 160px) * ${w})`;
+        r.val.textContent = fmt.signedPct(v, 1);
+        r.val.className = PW.cls(v);
+      });
+      label.textContent = fmt.dateLong(dates[Math.min(k, dates.length - 1)]);
+    };
+    const step = () => {
+      render(i);
+      if (i >= dates.length - 1) { clearInterval(raceTimer); raceTimer = null; btn.textContent = '▶ Race again'; return; }
+      i = Math.min(dates.length - 1, i + inc);
+    };
+    step();
+    raceTimer = setInterval(step, 70);
+  }
+
   PW.claude.page = () => 'I am on the Compare page. ' + notes;
   update();
 });

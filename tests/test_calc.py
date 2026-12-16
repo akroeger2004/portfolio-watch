@@ -92,3 +92,14 @@ def test_rotation_leader_has_positive_x():
     pts = calc.rotation(leader, bench, dates)
     assert len(pts) == 8 and all(p["x"] > 0 for p in pts)
     assert pts[-1]["date"] == "d199"
+
+
+def test_map_history_daily_changes():
+    from pw.build import map_history
+    dates = ["d1", "d2", "d3"]
+    series = {"AAA": {"d1": 100.0, "d2": 110.0, "d3": 99.0}, "ETF": {"d1": 10.0, "d3": 11.0}}
+    by_sym = {"AAA": {"t": "AAA", "type": "stock", "idx": "S", "mcap": 1e9}, "ETF": {"t": "ETF", "type": "etf", "mcap": 5e9},
+              "TINY": {"t": "TINY", "type": "stock", "mcap": 1e8}}
+    out = map_history(dates, series, by_sym, days=2)
+    assert out["dates"] == ["d2", "d3"]
+    assert out["chg"]["AAA"] == [10.0, -10.0] and out["chg"]["ETF"] == [None, None] and "TINY" not in out["chg"]
