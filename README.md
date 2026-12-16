@@ -3,12 +3,36 @@
 [![tests](https://github.com/akroeger2004/portfolio-watch/actions/workflows/tests.yml/badge.svg)](https://github.com/akroeger2004/portfolio-watch/actions/workflows/tests.yml)
 [![nightly](https://github.com/akroeger2004/portfolio-watch/actions/workflows/nightly.yml/badge.svg)](https://github.com/akroeger2004/portfolio-watch/actions/workflows/nightly.yml)
 
-A personal, Finviz-style market site built around my own portfolio: **https://akroeger2004.github.io/portfolio-watch/**
+**A personal market terminal built around one portfolio. Live at https://akroeger2004.github.io/portfolio-watch/**
+(choose *Try a sample portfolio* to see every feature with made-up holdings).
 
-A Python job runs on GitHub Actions after every US market close, pulls free market data, keeps a
-daily history, opens a market report issue, and publishes a static site on GitHub Pages. My holdings
-never touch this repository: the site keeps them in the browser's local storage. The site installs as
-an app (desktop or phone) and opens offline with the last data it loaded.
+![Landing page](docs/landing.png)
+
+A Finviz- and TradingView-style site for one investor: a screener of every US stock and liquid ETF,
+market heatmaps, CNN's Fear & Greed Index, earnings, dividend and economic calendars, insider trades
+and portfolio analytics. A Python pipeline on GitHub Actions rebuilds the data after every US market
+close, keeps a daily history and posts a market report; GitHub Pages serves the site. There is no
+server and no database, the data comes from 14 free sources with no API keys, and holdings never
+leave the browser.
+
+**Highlights**
+
+- **Look-through portfolio analytics:** splits ETFs into the companies they hold (S&P 500 and
+  Nasdaq-100 weights), measures risk against the S&P 500, writes plain-English findings, and runs a
+  deposit calculator that shows new weights, risk and dividends before you buy.
+- **Market data at scale:** about 8,800 symbols with 70+ fields each (valuation, growth, margins,
+  performance, RSI, moving averages, volatility, beta), refreshed nightly in about 11 minutes.
+- **Event studies:** how your holdings have moved on CPI, jobs, PPI and Fed days and on each
+  company's earnings, turned into a typical dollar swing for the days ahead.
+- **Engineering:** a tested Python pipeline (pytest, 30 tests, CI on every push), retries and
+  graceful degradation when a source fails, an idempotent daily history on its own git branch, a
+  backup schedule, and a framework-free front end with hand-built SVG charts and treemaps that
+  installs as an offline-capable app.
+
+| | |
+|---|---|
+| ![Portfolio](docs/portfolio.png) | ![Market map](docs/map.png) |
+| ![Screener](docs/screener.png) | ![Market](docs/market.png) |
 
 ## Pages
 
