@@ -49,7 +49,7 @@ APIs, so the pipeline treats a failed source as normal: it keeps the previous da
    averages, volatility, beta, crosses, breadth, rotation) and writes `site/data/`.
 3. Pushes `state/` back to the `state` branch as a single commit (replaced each run, so the repository
    does not grow).
-4. Publishes `site/` to GitHub Pages.
+4. Publishes `site/` to GitHub Pages (only when the repository variable `PAGES_ENABLED` is `true`).
 
 `site/data/` is never committed; it is built fresh each night.
 

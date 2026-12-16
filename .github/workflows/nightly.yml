@@ -51,13 +51,13 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "State after the $(date -u +%F) run"
           git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" state:state
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name == 'schedule' || inputs.deploy != 'false'
+        if: vars.PAGES_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.deploy != 'false')
         with:
           path: site
 
   deploy:
     needs: build
-    if: github.event_name == 'schedule' || inputs.deploy != 'false'
+    if: vars.PAGES_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.deploy != 'false')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
