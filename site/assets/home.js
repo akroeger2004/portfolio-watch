@@ -1,5 +1,5 @@
 /* Portfolio page: your holdings, what they are worth, what you really own, checks, and what is coming up. */
-PW.boot('index.html', async (main) => {
+PW.boot('portfolio.html', async (main) => {
   const { el, fmt, isNum, signed } = PW;
   const S = await PW.screener();
   const [fg, cal, D] = await Promise.all([PW.optional('feargreed.json'), PW.optional('calendar.json'), PW.dates()]);
@@ -18,6 +18,12 @@ PW.boot('index.html', async (main) => {
       el('button', { class: 'btn', onclick: () => importer() }, 'Import CSV'),
       el('button', { class: 'btn', onclick: () => PF.backup(), title: 'Download your holdings and settings as a file' }, 'Backup'),
       el('button', { class: 'btn', onclick: () => restorer(), title: 'Load a backup file' }, 'Restore')));
+  if ((location.hash === '#sample' || location.hash === '#sample-desk') && (!p || !p.positions.length)) {  // from the Desk's welcome card
+    const back = location.hash === '#sample-desk';
+    history.replaceState(null, '', location.pathname);
+    await loadSample(back ? 'index.html' : null);
+    return;
+  }
   if (!p || !p.positions.length) { await welcome(); return; }
   main.append(head);
   if (p.sample) main.append(el('div', { class: 'sample-bar' }, el('span', { class: 'pill blue', text: 'Sample' }),
@@ -781,7 +787,7 @@ PW.boot('index.html', async (main) => {
         el('div', { class: 'hero-actions' },
           el('button', { class: 'btn lg primary', type: 'button', onclick: loadSample }, 'Try a sample portfolio'),
           el('button', { class: 'btn lg', type: 'button', onclick: () => importer() }, 'Import your holdings'),
-          el('a', { class: 'btn lg', href: 'desk.html' }, 'Open the Desk →')),
+          el('a', { class: 'btn lg', href: 'index.html' }, 'Open the Desk →')),
         el('div', { class: 'hero-stats' }, stat(fmt.int(S.rows.length), 'stocks and ETFs'), stat('15', 'free data sources'),
           stat('70+', 'fields per symbol'), stat('0', 'logins or API keys'))),
       snapshot));
@@ -828,7 +834,7 @@ PW.boot('index.html', async (main) => {
   }
 
   /* A made-up, diversified sample portfolio so visitors can see every feature. Bought a year ago. */
-  async function loadSample() {
+  async function loadSample(next) {
     const picks = [['VTI', 22], ['VXUS', 40], ['BND', 30], ['AAPL', 12], ['MSFT', 6], ['NVDA', 20], ['AMZN', 10], ['JPM', 8], ['COST', 2], ['SCHD', 50]]
       .filter(([t]) => S.by[t] && S.by[t].price > 0);
     const H = await PW.hists(picks.map(([t]) => t));
@@ -843,7 +849,7 @@ PW.boot('index.html', async (main) => {
     const sampleWatch = !PW.watch.list().length;
     if (sampleWatch) localStorage.setItem('pw.watch', JSON.stringify(['GOOGL', 'LLY', 'TSLA', 'AVGO']));
     PF.save({ positions, cash, deposits: +(positions.reduce((a, x) => a + x.cost, 0) + cash).toFixed(2), taxable: true, since, sample: true, sampleWatch });
-    location.reload();
+    if (typeof next === 'string' && next) location.href = next; else location.reload();
   }
 
   function dialog(title, body, actions) {

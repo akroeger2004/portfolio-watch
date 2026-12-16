@@ -74,6 +74,7 @@ PW.boot('map.html', async (main) => {
       const arr = lapse.data.chg[s];
       const v = arr ? arr[i] : null;
       t.style.background = PW.heat(v, 3);
+      t.style.color = PW.inkOn(t.style.background);
       const pc = t.querySelector('.pc');
       if (pc) pc.textContent = fmt.signedPct(v);
       if (isNum(v)) { n++; if (v > 0) up++; }
@@ -178,7 +179,7 @@ PW.boot('map.html', async (main) => {
         if (b.w < 1 || b.h < 1) return;
         const v = valueOf(it.r);
         const fs = Math.max(8, Math.min(30, Math.sqrt(b.w * b.h) / 5));
-        const t = el('a', { class: 'tile-m', href: 'stock.html?t=' + encodeURIComponent(it.r.t), style: { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px', background: PW.heat(v, limit) } },
+        const t = el('a', { class: 'tile-m', href: 'stock.html?t=' + encodeURIComponent(it.r.t), 'aria-label': `${it.r.t} ${fmt.signedPct(v)}`, style: { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px', background: PW.heat(v, limit), color: PW.inkOn(PW.heat(v, limit)) } },
           b.w > 22 && b.h > 13 ? el('span', { class: 'tk', style: { fontSize: fs + 'px' }, text: it.r.t }) : null,
           b.w > 40 && b.h > 30 ? el('span', { class: 'pc', style: { fontSize: Math.max(9, fs * 0.55) + 'px' }, text: fmt.signedPct(v) }) : null);
         t.addEventListener('pointerenter', (e) => hover(e, it, v));

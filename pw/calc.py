@@ -230,3 +230,19 @@ def rotation(series, bench, dates, weeks=8, window=13, momentum=4):
             continue
         pts.append({"date": dates[idx[k + window]], "x": round(rel[k], 2), "y": round(rel[k] - rel[k - momentum], 2)})
     return pts[-weeks:]
+
+
+def clean_spikes(by_day, dates, jump=0.45, back=0.08):
+    """Fix one-day spikes that fully reverse (bad prints): a close more than `jump` away from the day
+    before while the next close is back within `back` of it. The bad close becomes the average of its
+    neighbours. Real moves that hold are left alone. Returns how many closes were fixed."""
+    ds = [d for d in dates if d in by_day]
+    fixed = 0
+    for i in range(1, len(ds) - 1):
+        a, b, c = by_day[ds[i - 1]], by_day[ds[i]], by_day[ds[i + 1]]
+        if not a or not b or not c:
+            continue
+        if abs(b / a - 1) > jump and abs(c / a - 1) < back:
+            by_day[ds[i]] = (a + c) / 2
+            fixed += 1
+    return fixed

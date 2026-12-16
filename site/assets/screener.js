@@ -210,7 +210,7 @@ PW.boot('screener.html', async (main) => {
     el('div', null, el('h1', { text: 'Screener' }), el('div', { class: 'sub' }, `${fmt.int(S.rows.length)} US stocks and ETFs · prices as of the ${fmt.dateLong(S.asof)} close · `, count))));
   const signalsBox = el('div', { class: 'chips' });
   const savedBox = el('div', { class: 'chips' });
-  const search = el('input', { type: 'search', placeholder: 'Search ticker or company', value: st.q, style: { width: '220px' } });
+  const search = el('input', { type: 'search', placeholder: 'Search ticker or company', 'aria-label': 'Search ticker or company', value: st.q, style: { width: '220px' } });
   const mineBox = el('input', { type: 'checkbox', checked: st.mine });
   const watchBox = el('input', { type: 'checkbox', checked: st.w });
   const rangeField = el('select', { 'aria-label': 'Field for a range filter' }, NUMERIC.map((k) => el('option', { value: k, text: C[k][0] })));

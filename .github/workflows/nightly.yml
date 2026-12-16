@@ -4,11 +4,15 @@ on:
   schedule:
     - cron: "45 21 * * 1-5"   # weekdays 4:45 p.m. New York time in winter (5:45 p.m. in summer), after the close
     - cron: "30 23 * * 1-5"   # backup: GitHub sometimes drops a scheduled run; this one only works if the first did not finish
+    - cron: "0 17 * * 1-5"    # midday refresh: noon New York time in winter (1 p.m. in summer), prices and headlines only
   workflow_dispatch:
     inputs:
       fund_budget:
         description: "How many symbols get fresh fundamentals this run"
         default: "2000"
+      midday:
+        description: "A refresh during the trading day (prices and headlines only; no snapshot, no report)"
+        default: "false"
       deploy:
         description: "Publish the site to GitHub Pages"
         default: "true"
@@ -60,7 +64,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python -m pw.build --minutes 45 --fund-budget "${{ inputs.fund_budget || '2000' }}" \
-            ${{ (github.event_name == 'schedule' || inputs.issue != 'false') && '--issue' || '' }}
+            ${{ (github.event.schedule == '0 17 * * 1-5' || inputs.midday == 'true') && '--midday' || '' }} \
+            ${{ (github.event.schedule != '0 17 * * 1-5' && inputs.midday != 'true' && (github.event_name == 'schedule' || inputs.issue != 'false')) && '--issue' || '' }}
       - name: Save state (one commit, replaced every run, so history does not pile up)
         if: steps.check.outputs.skip != 'true'
         env:

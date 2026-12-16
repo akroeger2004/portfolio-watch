@@ -206,7 +206,7 @@ PW.boot('today.html', async (main) => {
     }
     const day = new Date(S.asof + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
     notes.unshift('Headline: ' + h1.textContent + ' ' + bits.join(' '));
-    return el('section', { class: 'briefing' }, el('div', { class: 'dateline', text: `${day} · Market close` }), h1, el('p', { class: 'deck', text: bits.join(' ') }), mine);
+    return el('section', { class: 'briefing' }, el('div', { class: 'dateline', text: `${day} · ${S.intraday ? 'Midday' : 'Market close'}` }), h1, el('p', { class: 'deck', text: bits.join(' ') }), mine);
   }
 
   function noteFor(r) {

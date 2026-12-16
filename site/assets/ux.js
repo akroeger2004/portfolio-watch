@@ -99,7 +99,7 @@
     ['value', 'Cheap and profitable'], ['growth', 'Fast growers'], ['dividend', 'Dividend payers'], ['earnings', 'Earnings this week']];
   const SECTORS = ['Technology', 'Healthcare', 'Financial Services', 'Consumer Cyclical', 'Communication Services', 'Industrials', 'Consumer Defensive', 'Energy', 'Utilities', 'Real Estate', 'Basic Materials'];
   const DESC = {
-    'desk.html': 'The day as a story, plus a terminal with a command line', 'index.html': 'Holdings, look-through, what-if, calculator', 'today.html': 'The day in one page', 'screener.html': '8,800 stocks and ETFs, 60+ filters',
+    'index.html': 'The Desk: the day as a story, plus a terminal with a command line', 'portfolio.html': 'Holdings, look-through, what-if, calculator', 'today.html': 'The day in one page', 'screener.html': '8,800 stocks and ETFs, 60+ filters',
     'map.html': 'Heatmaps and the 60-day time-lapse', 'market.html': 'Fear & Greed, breadth, rates, economy', 'calendar.html': 'Earnings, economy, dividends, IPOs',
     'insiders.html': 'Insider buys and sales', 'compare.html': 'Up to eight side by side', 'about.html': 'How it is built',
   };
@@ -126,7 +126,7 @@
       }
       const words = q.split(/\s+/).filter(Boolean);
       const match = (text) => words.every((w) => text.toLowerCase().includes(w));
-      PW.PAGES.forEach(([href, label]) => { if (!q || match(label + ' ' + (DESC[href] || ''))) out.push({ g: 'Pages', ic: href.replace('.html', '').replace('index', 'portfolio'), title: label, sub: DESC[href], go: nav(href) }); });
+      PW.PAGES.forEach(([href, label]) => { if (!q || match(label + ' ' + (DESC[href] || ''))) out.push({ g: 'Pages', ic: href === 'index.html' ? 'desk' : href.replace('.html', ''), title: label, sub: DESC[href], go: nav(href) }); });
       if (q) {
         SECTORS.forEach((s) => { if (match('map ' + s) || (words[0] === 'map' && s.toLowerCase().startsWith((words[1] || '~')))) out.push({ g: 'Map', ic: 'map', title: 'Map: ' + s, sub: 'S&P 500 ' + s + ', zoomed in', go: nav('map.html?u=sp500&s=' + encodeURIComponent(s)) }); });
         SIGNALS.forEach(([id, label]) => { if (match('screen ' + label) || match(label)) out.push({ g: 'Screener', ic: 'screener', title: 'Screener: ' + label, sub: 'One-click signal', go: nav('screener.html#sig=' + id) }); });

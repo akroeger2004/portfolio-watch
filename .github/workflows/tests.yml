@@ -14,3 +14,28 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -q pytest curl_cffi openpyxl
       - run: python -m pytest -q
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q playwright
+      - run: python -m playwright install --with-deps chromium
+      - name: Download the latest published data to test against
+        run: |
+          base=https://akroeger2004.github.io/portfolio-watch/data
+          mkdir -p site/data/hist
+          for f in screener market feargreed calendar changes insiders indexes maphistory news status; do
+            curl -fsSL "$base/$f.json" -o "site/data/$f.json" || echo "missing $f.json"
+          done
+          for s in _dates SPY AAPL NVDA MSFT VOO QQQM; do curl -fsSL "$base/hist/$s.json" -o "site/data/hist/$s.json" || echo "missing $s"; done
+          curl -fsSL "$base/hist/%5ETNX.json" -o "site/data/hist/^TNX.json" || true
+          curl -fsSL "$base/hist/CL%3DF.json" -o "site/data/hist/CL=F.json" || true
+      - name: Serve the site and load every page in a real browser
+        run: |
+          python tests/serve.py 8000 site > /dev/null 2>&1 &
+          sleep 2
+          BASE=http://127.0.0.1:8000/ python tests/browser_smoke.py

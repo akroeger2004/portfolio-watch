@@ -199,3 +199,17 @@ def test_news_symbols_picks_movers_then_large():
     movers, large = news_symbols(rows, n_movers=2, n_big=1, n_large=3)
     assert movers == ["S20", "S19", "S0", "S1", "BIG"]
     assert "FUND" not in movers + large and not set(movers) & set(large)
+
+
+def test_news_skips_roundups_when_there_is_real_news():
+    from pw import news
+    assert news.is_listicle("Top 5 Consumer Quality Stocks by Return Profile: Are Hasbro (NASDAQ:HAS), Choice (NYSE:CHH), Colgate (NYSE:CL) Worth Watching?")
+    assert news.is_listicle("Datadog vs. SentinelOne: Which Tech Stock Is a Better Buy for 2027?")
+    assert news.is_listicle("3 Stocks to Buy Before the Fed Meets")
+    assert not news.is_listicle("Jabil (JBL) Stock Jumps 15% After Q1 Beat and Raised Fiscal 2027 Outlook")
+    assert not news.is_listicle("Why Trimble (TRMB) Stock Is Jumping Today: $2.2 Billion Asset Sale")
+    items = [{"t": "Datadog vs. SentinelOne: Which Tech Stock Is a Better Buy?", "ts": "2026-12-16T18:00Z"},
+             {"t": "Datadog (DDOG) price target cut to $275 by Mizuho", "ts": "2026-12-16T12:00Z"}]
+    assert [x["t"] for x in news.relevant(items, "DDOG", "Datadog, Inc.")] == ["Datadog (DDOG) price target cut to $275 by Mizuho"]
+    only = [items[0]]
+    assert news.relevant(only, "DDOG", "Datadog, Inc.") == only  # a roundup is still better than nothing

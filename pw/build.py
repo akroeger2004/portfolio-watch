@@ -175,6 +175,9 @@ def build(args):
                 by_day[d] = q["regularMarketPrice"]
         series[s] = by_day
     log(f"{len(series)} symbols with closes over {len(dates)} trading days ({dates[0]} to {dates[-1]})")
+    spikes = {s: n for s in series if (n := calc.clean_spikes(series[s], dates))}
+    if spikes:
+        log(f"bad prints fixed: {sum(spikes.values())} in {len(spikes)} symbols, e.g. {', '.join(list(spikes)[:8])}")
     bench = series["SPY"]
     tech = {}
     for s, by_day in series.items():
@@ -200,7 +203,7 @@ def build(args):
     priority = set(sp500) | set(ndx) | set(universe.CORE_ETFS)
     fund_syms = list(stocks) + list(etfs)
     res = run.step("fundamentals", fundamentals.refresh, yahoo, fund_syms, set(etfs), fund_store, insider_store,
-                   run.today, args.fund_budget, priority=priority, deadline=run.deadline - 240, log=log)
+                   run.today, 0 if args.midday else args.fund_budget, priority=priority, deadline=run.deadline - 240, log=log)
     if res:
         log(f"fundamentals: {res['refreshed']} refreshed, {res['failed']} failed, {len(res['changes'])} analyst changes; "
             f"{sum(1 for s in fund_syms if s in fund_store)} of {len(fund_syms)} symbols have data")
@@ -234,7 +237,7 @@ def build(args):
         row[COLS.index("tlo")] = price_round(f.get("targetLo"))
         row[COLS.index("thi")] = price_round(f.get("targetHi"))
         rows.append(row)
-    write_json(run.out / "screener.json", {"asof": dates[-1], "built": utc_now(), "cols": COLS, "rows": rows})
+    write_json(run.out / "screener.json", {"asof": dates[-1], "built": utc_now(), "intraday": bool(args.midday), "cols": COLS, "rows": rows})
     log(f"screener: {len(rows)} rows")
 
     div_hist = calendars.dividends_by_symbol(div_store)
@@ -266,7 +269,7 @@ def build(args):
     write_json(run.out / "news.json", {"asof": dates[-1], "built": utc_now(), **(headlines or {"market": [], "by": {}})})
     snaps = st / "snapshots"
     new_today = gone_today = []
-    if not args.limit and run.steps.get("stocks", {}).get("ok") and run.steps.get("quotes", {}).get("ok"):
+    if not args.limit and not args.midday and run.steps.get("stocks", {}).get("ok") and run.steps.get("quotes", {}).get("ok"):
         prev_day = history.previous_day(snaps, run.today)
         snap_rows = [{**{c: v.get(c) for c in history.SNAP_COLS}, "n": v.get("n")} for v in by_sym.values()]
         history.write_snapshot(snaps, run.today, snap_rows)
@@ -299,7 +302,7 @@ def build(args):
         "news": len((headlines or {}).get("by", {})),
     }
     status = {
-        "run_time": utc_now(), "built": utc_now(), "asof": dates[-1], "today": run.today,
+        "run_time": utc_now(), "built": utc_now(), "asof": dates[-1], "today": run.today, "intraday": bool(args.midday),
         "first_run_date": days[0] if days else run.today, "days_with_success": len(days),
         "items": len(rows), "new_today": len(new_today), "gone_today": len(gone_today),
         "seconds": round(time.time() - run.start),
@@ -327,7 +330,8 @@ def build(args):
     write_json(st / "ndx.json", ndx)
     if fg and not fg.get("stale"):
         write_json(st / "feargreed.json", fg)
-    (st / "last_success").write_text(run.today + "\n", encoding="utf-8")
+    if not args.midday:  # only the after-close build counts as the day's build (the backup run checks this)
+        (st / "last_success").write_text(run.today + "\n", encoding="utf-8")
     log(f"done in {time.time() - run.start:.0f}s")
     return status
 
@@ -488,6 +492,8 @@ def main():
     ap.add_argument("--minutes", type=float, default=45)
     ap.add_argument("--limit", type=int, default=0, help="only the N largest stocks (for testing)")
     ap.add_argument("--issue", action="store_true", help="open (or update) today's GitHub issue with the market report")
+    ap.add_argument("--midday", action="store_true",
+                    help="a refresh while the market is open: new prices and headlines, but no fundamentals, daily snapshot or report")
     build(ap.parse_args())
 
 

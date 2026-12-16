@@ -22,6 +22,15 @@ PW.boot('about.html', async (main) => {
       tile('Hosting cost', '$0', 'GitHub Actions and Pages')));
   }
 
+  // who built it
+  const A = PW.AUTHOR;
+  main.append(el('section', { class: 'card author' }, el('div', { class: 'eyebrow', text: 'Who built it' }),
+    el('h2', { text: `Designed and built by ${A.name}` }),
+    el('p', { text: 'A personal project to see one portfolio in the context of the whole market: a tested Python data pipeline on GitHub Actions, a static site with hand-built charts, and the Desk. No frameworks, no paid data and no servers.' }),
+    el('div', { class: 'row' }, el('a', { class: 'btn primary', href: A.github, target: '_blank', rel: 'noopener noreferrer' }, 'GitHub profile ↗'),
+      A.linkedin ? el('a', { class: 'btn', href: A.linkedin, target: '_blank', rel: 'noopener noreferrer' }, 'LinkedIn ↗') : null,
+      el('a', { class: 'btn', href: 'index.html' }, 'Open the Desk'))));
+
   // architecture
   const node = (tag, title, text) => el('div', { class: 'node' }, el('div', { class: 'tag', text: tag }), el('h3', { text: title }), el('p', { text: text }));
   const arrow = () => el('div', { class: 'arrow', 'aria-hidden': 'true', text: '→' });
@@ -29,15 +38,15 @@ PW.boot('about.html', async (main) => {
     el('section', { class: 'card' },
       el('div', { class: 'flow' },
         node('Sources', '15 free feeds', 'Nasdaq, Yahoo Finance, CNN, FRED, BLS, the Federal Reserve, State Street and news feeds. No logins or API keys.'), arrow(),
-        node('GitHub Actions', 'Nightly Python build', 'Runs after every close (plus a backup run). Fetches, cleans and computes 70+ fields per symbol in about 11 minutes.'), arrow(),
+        node('GitHub Actions', 'Scheduled Python build', 'Runs after every close, again around noon, and as a backup in the evening. Fetches, checks for bad prints, computes 70+ fields per symbol and gathers headlines in about 11 minutes.'), arrow(),
         node('State branch', 'Daily history', 'Fundamentals, calendars, insider trades, change logs and one snapshot per day, kept as a single replaced commit.'), arrow(),
         node('GitHub Pages', 'Static site', 'JSON data files and per-symbol histories, served from a CDN. A market report is also posted as a GitHub issue.'), arrow(),
-        node('Your browser', 'Private analytics', 'Holdings live in localStorage. Look-through, risk, event studies and the calculator all run on your device.')),
+        node('Your browser', 'The Desk and private analytics', 'The Desk tells the day as a story and runs a 24-panel terminal. Holdings live in localStorage; look-through, risk, event studies and the calculators run on your device.')),
       el('p', { class: 'note', text: 'There is no server and no database: the pipeline writes files, the site reads them, and the only state that lasts between runs is a git branch.' })));
 
   // stack
   main.append(el('div', { class: 'section-title' }, el('h2', { text: 'Built with' })),
-    el('section', { class: 'card' }, el('div', { class: 'stack' }, ['Python 3.12', 'curl_cffi', 'openpyxl', 'pytest (30 tests)', 'GitHub Actions', 'GitHub Pages', 'Vanilla JavaScript, no framework',
+    el('section', { class: 'card' }, el('div', { class: 'stack' }, ['Python 3.12', 'curl_cffi', 'openpyxl', 'pytest (35 tests)', 'Playwright browser tests in CI', 'GitHub Actions', 'GitHub Pages', 'Vanilla JavaScript, no framework',
       'Hand-built SVG charts', 'Squarified treemaps', 'Service worker (installable, offline)', 'localStorage', 'TradingView widget', 'Claude'].map((x) => el('span', { text: x })))));
 
   // methodology

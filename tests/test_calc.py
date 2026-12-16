@@ -103,3 +103,12 @@ def test_map_history_daily_changes():
     out = map_history(dates, series, by_sym, days=2)
     assert out["dates"] == ["d2", "d3"]
     assert out["chg"]["AAA"] == [10.0, -10.0] and out["chg"]["ETF"] == [None, None] and "TINY" not in out["chg"]
+
+
+def test_clean_spikes_fixes_reversing_bad_prints_only():
+    from pw.calc import clean_spikes
+    dates = [f"2026-01-{d:02d}" for d in range(1, 8)]
+    s = dict(zip(dates, [5.0, 5.1, 10.8, 5.05, 5.0, 7.5, 7.6]))   # one bad print, then a real jump that holds
+    assert clean_spikes(s, dates) == 1
+    assert s["2026-01-03"] == (5.1 + 5.05) / 2
+    assert s["2026-01-06"] == 7.5

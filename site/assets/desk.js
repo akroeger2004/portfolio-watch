@@ -12,7 +12,8 @@
 
   // ---------- boot sequence while the data loads ----------
   const bootLines = el('div', { class: 'boot-lines' });
-  const boot = el('div', { class: 'desk-boot' }, el('div', null, el('div', { class: 'boot-h', text: 'PORTFOLIO WATCH · DESK' }), bootLines));
+  const boot = el('div', { class: 'desk-boot' }, el('div', null, el('div', { class: 'boot-h', text: 'PORTFOLIO WATCH · DESK' }),
+    el('div', { class: 'boot-by', text: 'built by ' + PW.AUTHOR.name }), bootLines));
   document.body.append(boot);
   const say = (t) => bootLines.append(el('div', { text: '› ' + t }));
   say('connecting to the latest close…');
@@ -59,7 +60,8 @@
   const vt = (fn) => (document.startViewTransition && !reduce ? document.startViewTransition(fn) : fn());
   function message(t) { const m = el('div', { class: 'cmd-msg', role: 'status', text: t }); document.body.append(m); setTimeout(() => m.remove(), 2800); }
   const link = { sec: null };
-  const DK = { el, svg, fmt, isNum, S, M, fg, cal, ch, D, idx, news, v, lt, isSample, hist, port, today, g, css, pos, short, heat, members, expo, SHORT, ago, link, vt, message, reduce };
+  const askWith = (text) => { const prev = PW.claude.page; PW.claude.page = () => text; try { PW.ask(); } finally { PW.claude.page = prev; } };
+  const DK = { el, svg, fmt, isNum, S, M, fg, cal, ch, D, idx, news, v, lt, isSample, hist, port, today, g, css, pos, short, heat, members, expo, SHORT, ago, link, vt, message, reduce, askWith };
   Object.assign(DK, window.DESK_VIEWS(DK));
   const PANELS = window.DESK_PANELS(DK);
 
@@ -97,15 +99,33 @@
     el('div', { class: 'dk-mode', role: 'tablist' }, pillBg, modeBtns.brief, modeBtns.term),
     el('div', { class: 'dk-right' },
       el('a', { class: 'dk-mood dk-hide-sm', href: 'market.html#fear-greed', title: 'CNN Fear & Greed Index' }, el('i'), el('span', { text: fgName.toUpperCase() })),
-      el('a', { class: 'dk-btn dk-hide-sm', href: 'index.html', text: 'CLASSIC VIEW' }),
+      el('button', { class: 'dk-btn', type: 'button', 'aria-haspopup': 'true', title: 'Every page', onclick: (e) => togglePages(e.currentTarget) }, el('span', { class: 'dk-hide-sm', text: 'PAGES ▾' }), el('span', { class: 'dk-show-sm', text: '☰' })),
       el('button', { class: 'dk-btn claude', type: 'button', onclick: () => PW.ask(), title: 'Copy this view and open Claude' }, PW.icon('claude', 13, '#fff'), el('span', { class: 'dk-hide-sm', text: 'ASK CLAUDE' })))));
+  let pagesMenu = null;
+  function togglePages(anchor) {  // the Desk is the home page, so it links to every other page
+    if (pagesMenu) { pagesMenu.remove(); pagesMenu = null; return; }
+    const ABOUT = { 'portfolio.html': 'Holdings, look-through, what-if, deposit calculator', 'today.html': 'The day in one page', 'screener.html': '8,800 stocks and ETFs, 60+ filters',
+      'map.html': 'Heatmaps and the 60-day time-lapse', 'market.html': 'Fear & Greed, breadth, rates, economy', 'calendar.html': 'Earnings, economy, dividends, IPOs',
+      'insiders.html': 'Insider buys and sales', 'compare.html': 'Up to eight side by side', 'about.html': 'How it is built, and who built it' };
+    pagesMenu = el('div', { class: 'add-menu pages-menu', role: 'menu' },
+      PW.PAGES.filter(([h]) => h !== 'index.html').map(([h, label]) => el('a', { href: h, role: 'menuitem' }, el('strong', { text: label }), el('em', { text: ABOUT[h] || '' }))),
+      el('a', { href: PW.AUTHOR.github, target: '_blank', rel: 'noopener noreferrer', role: 'menuitem' }, el('strong', { text: `Built by ${PW.AUTHOR.name} ↗` }), el('em', { text: 'GitHub profile and source code' })),
+      PW.AUTHOR.linkedin ? el('a', { href: PW.AUTHOR.linkedin, target: '_blank', rel: 'noopener noreferrer', role: 'menuitem' }, el('strong', { text: 'LinkedIn ↗' }), el('em', { text: PW.AUTHOR.name })) : null);
+    const r = anchor.getBoundingClientRect();
+    pagesMenu.style.top = r.bottom + 6 + 'px';
+    pagesMenu.style.right = Math.max(8, innerWidth - r.right) + 'px';
+    document.body.append(pagesMenu);
+    setTimeout(() => document.addEventListener('click', (e) => { if (pagesMenu && !pagesMenu.contains(e.target)) { pagesMenu.remove(); pagesMenu = null; } }, { once: true }), 0);
+  }
+  const builtET = S.built ? new Date(S.built).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }) : '';
   const tick = () => {
     const ms = marketState();
     clock.replaceChildren(el('b', { text: ms.time + ' ET' }), ` · ${ms.wd} · `, el('span', { class: 'mk mk-' + ms.state, text: '● ' + ms.label }));
     const stale = ms.state !== 'closed' && S.asof < today;
     asof.className = 'dk-asof' + (ms.state === 'open' || stale ? ' warn' : '');
-    asof.textContent = `PRICES: ${fmt.date(S.asof).toUpperCase()} CLOSE`;
-    asof.title = ms.state === 'open' ? 'The market is trading now. Everything on the Desk is from the last close and is rebuilt every weekday evening; turn on LIVE in the tape for moving prices.' : 'Rebuilt every weekday after the close.';
+    asof.textContent = S.intraday ? `PRICES: ${fmt.date(S.asof).toUpperCase()} ${builtET} ET` : `PRICES: ${fmt.date(S.asof).toUpperCase()} CLOSE`;
+    asof.title = S.intraday ? 'From the midday refresh; the closing prices arrive after 4 p.m. New York time.'
+      : ms.state === 'open' ? 'The market is trading now. Everything on the Desk is from the last close (a midday refresh runs around noon); turn on LIVE in the tape for moving prices.' : 'Rebuilt every weekday after the close.';
   };
   tick();
   setInterval(tick, 1000);
@@ -144,7 +164,7 @@
     const btn = el('button', { type: 'button', class: 'tape-live' + (live ? ' on' : ''), onclick: toggleLive,
       title: live ? 'Back to the last close' : 'Live prices from TradingView (market symbols only; nothing about your holdings is sent)', text: live ? '● LIVE' : '○ LIVE' });
     const body = el('div', { class: 'tape-body' }, live ? tvTape() : el('div', { class: 'tape-run' }, tapeItems(), tapeItems()));
-    tape.replaceChildren(btn, el('span', { class: 'tape-tag', text: live ? 'TRADINGVIEW' : 'LAST CLOSE' }), body);
+    tape.replaceChildren(btn, el('span', { class: 'tape-tag', text: live ? 'TRADINGVIEW' : S.intraday ? 'MIDDAY' : 'LAST CLOSE' }), body);
     document.body.classList.toggle('tape-live-on', live);
   }
   function toggleLive() { localStorage.setItem('pw.desk.live', isLive() ? '0' : '1'); renderTape(); message(isLive() ? 'Live tape on: prices from TradingView.' : 'Tape back to the last close.'); }
@@ -683,7 +703,8 @@
 
     chap('line', k === '1d' ? 'The day' : k === '1w' ? 'The week' : k === '1m' ? 'The month' : 'The year',
       el('h2', null, `${moveVerb(spx, k)}${k === '1d' ? '' : ' ' + w}. `, hl(lead ? `${lead.k} led the ${spx < 0 ? 'retreat' : 'advance'}.` : '')),
-      el('p', null, ...(k === '1d' ? ['The S&P 500 closed ', span(pos(spx), fmt.signedPct(spx)), ` at ${fmt.num(spxPrice, 2)} on ${fmt.dateLong(S.asof)}`] : ['The S&P 500 is ', span(pos(spx), fmt.signedPct(spx)), ` ${w}, at ${fmt.num(spxPrice, 2)}`]),
+      el('p', null, ...(k === '1d' ? (S.intraday ? ['The S&P 500 is ', span(pos(spx), fmt.signedPct(spx)), ` at ${fmt.num(spxPrice, 2)} as of ${builtET} New York time`]
+        : ['The S&P 500 closed ', span(pos(spx), fmt.signedPct(spx)), ` at ${fmt.num(spxPrice, 2)} on ${fmt.dateLong(S.asof)}`]) : ['The S&P 500 is ', span(pos(spx), fmt.signedPct(spx)), ` ${w}, at ${fmt.num(spxPrice, 2)}`]),
         isNum(nas) ? `, and the Nasdaq ${k === '1d' ? (nas >= 0 ? 'gained' : 'lost') : (nas >= 0 ? 'is up' : 'is down')} ${fmt.pct(Math.abs(nas), 2)}.` : '.'),
       k === '1d' && news && news.market && news.market.length ? wrapBox(news.market.slice(0, 3)) : null,
       el('p', null, `This line is ${k === 'ytd' ? 'the S&P 500 so far this year' : 'the last six months'}. Scroll, and it breaks apart into the ${PD.mem.length} companies inside it.`),
@@ -762,11 +783,12 @@
         el('p', null, 'That is ', span(pos(dollars), fmt.signedPct(base ? (dollars / base) * 100 : null)), ` on ${fmt.money(v.total, 0)}${k === '1d' ? '' : ', counting today’s holdings'}. Now the dots are sized by how much of the money sits in each company, counting what is inside the ETFs.`),
         drags.length || helps.length ? el('p', null, drags.length ? ['Biggest drags: ', el('b', { text: drags.map((x) => `${x.s} ${money$(x.d)}`).join(', ') }), '. '] : '',
           helps.length ? ['Biggest help: ', el('b', { text: helps.map((x) => `${x.s} ${money$(x.d)}`).join(', ') }), '.'] : '') : null,
-        lt ? el('p', null, 'Largest: ', el('b', { text: lt.companies.slice(0, 4).map((c) => `${c.s} ${fmt.money(c.value, 0)}`).join(', ') }), '.') : null);
+        lt ? el('p', null, 'Largest: ', el('b', { text: lt.companies.slice(0, 4).map((c) => `${c.s} ${fmt.money(c.value, 0)}`).join(', ') }), '.') : null,
+        DK.checks()[0] ? el('p', { class: 'swing' }, el('b', { text: 'Worth a look: ' }), `${DK.checks()[0].title}. ${DK.checks()[0].detail}`) : null);
     } else {
       chap('yours', 'Your money', el('h2', null, 'Where the index ', hl('puts its money.')),
         el('p', null, 'Each dot is now sized by its weight in the S&P 500. With your holdings loaded, they are sized by your own dollars instead, counting what is inside your ETFs.'),
-        el('div', { class: 'ch-actions' }, el('a', { class: 'ch-cta', href: 'index.html', text: 'LOAD A PORTFOLIO' })));
+        el('div', { class: 'ch-actions' }, el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }), el('a', { class: 'ch-cta ghost', href: 'portfolio.html#sample-desk', text: 'TRY A SAMPLE' })));
     }
 
     if (hist && isNum(hist.ret) && L.since._paths) {
@@ -784,7 +806,9 @@
       el('p', null, ev.length ? `On the calendar: ${ev.slice(0, 6).map((e) => `${e.t}${e.k === 'div' ? ' dividend' : ''} (${fmt.date(e.d)})`).join(', ')}.` : 'No scheduled events in the next few weeks.'),
       swingP,
       el('div', { class: 'ch-actions' }, el('button', { class: 'ch-cta', type: 'button', onclick: () => setMode('term'), text: 'OPEN THE TERMINAL  →' }),
-        el('a', { class: 'ch-cta ghost', href: 'calendar.html', text: 'CALENDAR' }), el('a', { class: 'ch-cta ghost', href: 'map.html', text: 'MARKET MAP' })));
+        el('a', { class: 'ch-cta ghost', href: 'calendar.html', text: 'CALENDAR' }), el('a', { class: 'ch-cta ghost', href: 'map.html', text: 'MARKET MAP' })),
+      el('p', { class: 'ch-credit' }, 'Built by ', el('a', { href: PW.AUTHOR.github, target: '_blank', rel: 'noopener noreferrer', text: PW.AUTHOR.name }),
+        PW.AUTHOR.linkedin ? [' · ', el('a', { href: PW.AUTHOR.linkedin, target: '_blank', rel: 'noopener noreferrer', text: 'LinkedIn' })] : '', ' · ', el('a', { href: 'about.html', text: 'how it works' })));
     if (ev.length) fillSwings(swingP, ev);
 
     list.forEach((a, i) => a.querySelector('.ch-num').prepend(String(i + 1).padStart(2, '0') + ' '));
@@ -912,7 +936,7 @@
   document.body.append(term);
   const LAYOUTS = {
     MORNING: ['MKT', 'NEWS', 'FG', 'HEAT', 'MOVE', 'SECT', 'PORT', 'CAL', 'WATCH', 'INS', 'EARN', 'UVOL'],
-    PORTFOLIO: ['PORT:5', 'WATCH:3', 'CAL:4', 'EARN:4', 'DVD:4', 'NEWS:4', 'INS:5', 'MOVE:4', 'FG:3'],
+    PORTFOLIO: ['PORT:5', 'CHK:4', 'WATCH:3', 'MIX:4', 'WHAT:4', 'DEP:4', 'CAL:4', 'DVD:4', 'NEWS:4', 'EARN:4', 'MOVE:4', 'FG:4'],
     MACRO: ['MKT:4', 'RATE:5', 'FG:3', 'ECO:5', 'BRDT:4', 'SECT:3', 'NEWS:5', 'CAL:4', 'HILO:3'],
   };
   const savedLayouts = () => { try { return JSON.parse(localStorage.getItem('pw.desk.layouts')) || {}; } catch (e) { return {}; } };
@@ -938,6 +962,8 @@
     const node = el('section', { class: 'pnl' + (maxed === o.c ? ' max' : ''), 'data-k': o.c, style: { viewTransitionName: 'pnl-' + o.c, animationDelay: `${i * 40}ms` } },
       el('div', { class: 'pnl-h', draggable: 'true', title: 'Drag to move' }, el('span', { class: 'code', text: o.c }), el('span', { class: 'ttl', text: P.t }),
         P.link && link.sec ? el('span', { class: 'ltag', text: '● ' + (SHORT[link.sec] || link.sec).toUpperCase() }) : null,
+        el('button', { type: 'button', class: 'ask', title: 'Ask Claude about this panel', onclick: () => DK.askWith(`On my Portfolio Watch Desk (data from the ${S.asof} ${S.intraday ? 'midday refresh' : 'close'}), the ${P.t} panel${P.link && link.sec ? ` (linked to ${link.sec})` : ''} shows:\n` +
+          [node.querySelector('.pnl-say'), node.querySelector('.pnl-b')].filter(Boolean).map((x) => x.innerText.trim()).join('\n').slice(0, 2400)) }, '✦'),
         el('button', { type: 'button', title: maxed === o.c ? 'Restore' : 'Expand', onclick: () => vt(() => { maxed = maxed === o.c ? null : o.c; renderTerm(); }) }, maxed === o.c ? '⤡' : '⤢'),
         el('button', { type: 'button', title: 'Close (+ ADD PANEL brings it back)', onclick: () => closePanel(o.c) }, '✕')),
       made.say ? el('div', { class: 'pnl-say' }, made.say) : null, el('div', { class: 'pnl-b' }, made.body));
@@ -1032,7 +1058,7 @@
     ['Lists', [['GAINERS · LOSERS', 'Today’s top movers'], ['HIGHS · LOWS', 'New 52-week highs and lows'], ['UNUSUAL · ACTIVE', 'Unusual volume, most traded'], ['OVERSOLD · OVERBOUGHT', 'RSI extremes'], ['SIG GOLDEN', 'Any signal: GOLDEN, DEATH, GAPUP, VALUE, GROWTH, DIVIDEND, EARNINGS']]],
     ['Panels', [['NEWS, MKT, PORT…', 'Expand a panel, or open it if it is closed'], ['ADD RATE', 'Add a panel'], ['SECT ENERGY', 'Link the panels to a sector; UNLINK clears it'], ['LAYOUT MACRO', 'Switch layout: MORNING, PORTFOLIO, MACRO'], ['SAVE MINE', 'Save this layout; FORGET MINE deletes it'], ['RESET', 'Back to the morning layout']]],
     ['The Desk', [['BRIEF · TERM', 'Story or terminal'], ['PLAY', 'Play the story'], ['WEEK · MONTH · YTD · DAY', 'Tell the story for a longer stretch'], ['LIVE', 'Live prices in the tape'], ['CLAUDE', 'Ask Claude about this view']]],
-    ['Pages', [['MAP ENERGY', 'The market map, optionally one sector'], ['SCRN · TODAY · CALENDAR · INSIDERS', 'Open a page'], ['CLASSIC', 'The classic site']]],
+    ['Pages', [['MAP ENERGY', 'The market map, optionally one sector'], ['PORTFOLIO · TODAY · SCRN · MARKET', 'Open a page'], ['CALENDAR · INSIDERS · ABOUT', 'Open a page']]],
   ];
   const SUGGEST = [['HELP', 'Every command'], ['BRIEF', 'The day as a story'], ['TERM', 'The terminal'], ['PLAY', 'Play the story'], ['GAINERS', 'Top gainers'], ['LOSERS', 'Top losers'],
     ['HIGHS', 'New 52-week highs'], ['LOWS', 'New 52-week lows'], ['UNUSUAL', 'Unusual volume'], ['ACTIVE', 'Most active'], ['OVERSOLD', 'RSI under 30'], ['OVERBOUGHT', 'RSI over 70'],
@@ -1040,7 +1066,7 @@
     ['ADD', 'ADD RATE adds a panel'], ['LAYOUT', 'LAYOUT MACRO'], ['MORNING', 'The morning layout'], ['MACRO', 'The macro layout'], ['SAVE', 'SAVE <NAME> keeps this layout'], ['FORGET', 'FORGET <NAME>'],
     ['RESET', 'Back to the morning layout'], ['WEEK', 'The story for the past week'], ['MONTH', 'The story for the past month'], ['YTD', 'The story for this year'], ['DAY', 'The story for today'],
     ['LIVE', 'Live prices in the tape'], ['MAP', 'MAP ENERGY'], ['SCRN', 'The screener page'], ['TODAY', 'The Today page'], ['CALENDAR', 'The calendar page'], ['INSIDERS', 'The insiders page'],
-    ['CLAUDE', 'Ask Claude'], ['CLASSIC', 'The classic site'], ...Object.entries(PANELS).map(([c, P]) => [c, P.t + ' panel'])];
+    ['CLAUDE', 'Ask Claude'], ['PORTFOLIO', 'The portfolio page'], ['MARKET', 'The market page'], ['ABOUT', 'How it is built'], ...Object.entries(PANELS).map(([c, P]) => [c, P.t + ' panel'])];
   const CMDWORDS = new Set([...SUGGEST.map(([c]) => c), 'LINK', 'STORY', 'TERMINAL', 'SCREENER', 'TOP', 'COMPARE', '?']);
   const complete = (s2) => { const p = s2.split(/\s+/); return CMDWORDS.has(p[0]) || (p.length === 1 && !!S.by[p[0].replace('.', '-')]) || (p.length >= 2 && (!!TABS[p[1]] || p.includes('VS'))); };
   const cmdHist = JSON.parse(sessionStorage.getItem('pw.desk.hist') || '[]');
@@ -1085,7 +1111,9 @@
       case 'TODAY': return go('today.html');
       case 'CALENDAR': return go('calendar.html');
       case 'INSIDERS': return go('insiders.html');
-      case 'CLASSIC': return go('index.html');
+      case 'CLASSIC': case 'PORTFOLIO': return go('portfolio.html');
+      case 'MARKET': return go('market.html');
+      case 'ABOUT': return go('about.html');
       case 'CLAUDE': return PW.ask();
       default: break;
     }
@@ -1184,6 +1212,48 @@
     `S&P 500 ${fmt.signedPct(PD.idxChg)} ${PER[per].word}; ${PD.up} of ${PD.mem.length} members rose. Best sector: ${PD.secs[0] ? PD.secs[0].k + ' ' + fmt.signedPct(PD.secs[0].avg, 2) : 'n/a'}; ` +
     `weakest: ${PD.secs.length ? PD.secs[PD.secs.length - 1].k + ' ' + fmt.signedPct(PD.secs[PD.secs.length - 1].avg, 2) : 'n/a'}. ` + (link.sec ? `Panels are linked to ${link.sec}. ` : '') +
     (fg ? `Fear & Greed ${Math.round(fg.score)} (${fg.rating}). ` : '') + 'Readings: ' + DK.insights().join(' ');
+
+  // ---------- a welcome on the first visit, a catch-up when there is a new close since the last one ----------
+  const SEEN = 'pw.desk.seen';
+  const seen = (() => { try { return JSON.parse(localStorage.getItem(SEEN)); } catch (e) { return null; } })();
+  function noteCard(kicker, title, lines, actions) {
+    const card = el('aside', { class: 'dk-note', role: 'dialog', 'aria-label': title },
+      el('button', { type: 'button', class: 'x', title: 'Close', 'aria-label': 'Close', onclick: () => card.remove() }, '✕'),
+      el('div', { class: 'k', text: kicker }), el('h3', { text: title }), lines.map((x) => el('p', null, x)), actions ? el('div', { class: 'ch-actions' }, actions) : null);
+    return card;
+  }
+  function welcomeCard() {
+    return noteCard('WELCOME', 'A personal market terminal.', [
+      `Built by ${PW.AUTHOR.name}. Every weekday after the close (and again around noon), a Python pipeline on GitHub Actions gathers prices, fundamentals, calendars, insider trades and headlines for ${fmt.int(S.rows.length)} US stocks and ETFs from free sources.`,
+      'This page tells the day as a story; the terminal lets you dig into anything. Holdings you add stay in your browser.'],
+    [el('button', { type: 'button', class: 'ch-cta', onclick: (e) => { e.currentTarget.closest('.dk-note').remove(); startPlay(); }, text: '▶ PLAY THE STORY' }),
+      el('button', { type: 'button', class: 'ch-cta ghost', onclick: (e) => { e.currentTarget.closest('.dk-note').remove(); setMode('term'); }, text: 'OPEN THE TERMINAL' }),
+      v ? null : el('a', { class: 'ch-cta ghost', href: 'portfolio.html#sample-desk', text: 'TRY A SAMPLE PORTFOLIO' }),
+      el('a', { class: 'ch-cta ghost', href: 'about.html', text: 'HOW IT’S BUILT' })]);
+  }
+  function catchUpCard(prev) {
+    const lines = [], spx = g['^GSPC'];
+    if (isNum(prev.spx) && spx) lines.push(['S&P 500 ', span(pos(spx.price - prev.spx), fmt.signedPct((spx.price / prev.spx - 1) * 100)), ` (${fmt.num(prev.spx, 0)} → ${fmt.num(spx.price, 0)}).`]);
+    if (v) {
+      const moves = v.rows.filter((r) => prev.px && isNum(prev.px[r.s]) && isNum(r.price)).map((r) => ({ s: r.s, d: r.sh * (r.price - prev.px[r.s]), pct: (r.price / prev.px[r.s] - 1) * 100 }));
+      if (moves.length) {
+        const d = moves.reduce((a, m) => a + m.d, 0), top = moves.slice().sort((a, b) => Math.abs(b.d) - Math.abs(a.d))[0];
+        lines.push([`${isSample ? 'The sample' : 'Your holdings'}: `, span(pos(d), money$(d)), `; ${top.s} moved most (${fmt.signedPct(top.pct, 1)}).`]);
+      }
+      const ext = v.rows.filter((r) => r.row && (r.row.nh === 1 || r.row.nl === 1)).map((r) => `${r.s} is at a 52-week ${r.row.nh === 1 ? 'high' : 'low'}`);
+      if (ext.length) lines.push(ext.join('; ') + '.');
+      const rep = cal ? cal.results.filter(([sym, d]) => d > prev.asof && expo.has(sym)).sort((a, b) => (expo.get(b[0]) || 0) - (expo.get(a[0]) || 0)).slice(0, 3) : [];
+      if (rep.length) lines.push('Reported: ' + rep.map((x) => `${x[0]} ${isNum(x[5]) ? (x[5] >= 0 ? 'beat' : 'missed') + ', ' : ''}${fmt.signedPct(x[6], 1)}`).join('; ') + '.');
+    }
+    if (fg && isNum(prev.fg)) lines.push(`Fear & Greed went from ${Math.round(prev.fg)} to ${Math.round(fg.score)} (${fg.rating}).`);
+    const next = DK.upcoming()[0];
+    if (next) lines.push(`Next: ${next.t}${next.k === 'div' ? ' dividend' : ''} on ${fmt.date(next.d)}.`);
+    return noteCard('SINCE YOU WERE LAST HERE', `Since ${fmt.weekday(prev.asof)}, ${fmt.date(prev.asof)}`, lines);
+  }
+  const note = !seen ? welcomeCard() : seen.asof && seen.asof < S.asof ? catchUpCard(seen) : null;
+  if (note) setTimeout(() => document.body.append(note), 900);
+  localStorage.setItem(SEEN, JSON.stringify({ asof: S.asof, spx: g['^GSPC'] ? g['^GSPC'].price : null, fg: fg ? fg.score : null,
+    px: v ? Object.fromEntries(v.rows.filter((r) => isNum(r.price)).map((r) => [r.s, r.price])) : {} }));
 
   setTimeout(() => { boot.classList.add('done'); setTimeout(() => boot.remove(), 500); }, Math.max(0, 700 - (Date.now() - t0)));
 

@@ -2,7 +2,7 @@
    help. Only one is open at a time; Esc or a click outside closes it. */
 window.DESK_VIEWS = function (DK) {
   'use strict';
-  const { el, svg, fmt, isNum, S, D, ch, news, v, lt, isSample, today, css, pos, short, expo } = DK;
+  const { el, svg, fmt, isNum, S, D, ch, news, v, lt, isSample, today, css, pos, short, expo } = DK;  // eslint-disable-line no-unused-vars
   let node = null;
   const back = el('div', { class: 'sec-back', onclick: () => close() });
   function show(n) { close(); node = n; document.body.append(back, n); }
@@ -112,9 +112,15 @@ window.DESK_VIEWS = function (DK) {
     if (!TABS.some(([k]) => k === tab)) tab = 'overview';
     const content = el('div', { class: 'sv-content' }, pad(el('p', { class: 'sv-say', text: 'Loading…' })));
     const tabBar = el('div', { class: 'sv-tabs', role: 'tablist' });
+    let hRef = null;
+    const askText = () => `I am looking at ${t} (${r.n}) on my Portfolio Watch Desk, with data from the ${S.asof} ${S.intraday ? 'midday refresh' : 'close'}. ` +
+      secStory(r, hRef, ex).join(' ') + ` Key numbers: price $${fmt.price(r.price)}, ${isEtf ? 'assets' : 'market value'} ${fmt.big(isEtf ? r.aum || r.mcap : r.mcap, true)}, P/E ${fmt.num(r.pe, 1)}, ` +
+      `forward P/E ${fmt.num(r.fpe, 1)}, sales growth ${fmt.signedPct(r.revg, 1)}, net margin ${fmt.pct(r.npm, 1)}, YTD ${fmt.signedPct(r.pytd, 1)}, one year ${fmt.signedPct(r.py, 1)}, ` +
+      `beta ${fmt.num(r.beta, 2)}, RSI ${fmt.num(r.rsi, 0)}, dividend yield ${fmt.pct(isEtf ? r.yld : r.divy, 2)}.`;
     const view = el('section', { class: 'sec-view', role: 'dialog', 'aria-label': `${t} view`, 'data-t': t },
       el('div', { class: 'sv-h' }, el('div', null, el('div', { class: 'sv-t' }, t, ' ', PW.star(t)), el('div', { class: 'sv-n', text: `${r.n} · ${isEtf ? (r.ind || 'ETF') : (r.sec || '') + ' · ' + (r.ind || '')}` })),
-        el('div', { class: 'sv-px', text: '$' + fmt.price(r.price) }), el('div', { class: 'sv-chg ' + pos(r.chg), text: fmt.signedPct(r.chg) + ' today' }), escBtn()),
+        el('div', { class: 'sv-px', text: '$' + fmt.price(r.price) }), el('div', { class: 'sv-chg ' + pos(r.chg), text: fmt.signedPct(r.chg) + ' today' }),
+        el('button', { class: 'dk-btn claude', type: 'button', title: `Ask Claude about ${t}`, onclick: () => DK.askWith(askText()) }, '✦ ASK'), escBtn()),
       tabBar, content);
     show(view);
     const select = (k, h) => {
@@ -127,6 +133,7 @@ window.DESK_VIEWS = function (DK) {
       content.classList.add('fade');
     };
     const h = await PW.hist(t);
+    hRef = h;
     if (node !== view) return;
     tabBar.replaceChildren(...TABS.map(([k, label]) => el('button', { type: 'button', role: 'tab', 'data-k': k, onclick: () => select(k, h), text: label.toUpperCase() })));
     select(tab, h);

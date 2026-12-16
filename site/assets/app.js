@@ -114,7 +114,7 @@ const PW = (() => {
         });
         const by = {};
         rows.forEach((o) => { by[o.t] = o; });
-        return { asof: d.asof, built: d.built, cols: d.cols, rows, by };
+        return { asof: d.asof, built: d.built, intraday: !!d.intraday, cols: d.cols, rows, by };
       });
     }
     return screenerP;
@@ -138,7 +138,7 @@ const PW = (() => {
   // ---------- settings ----------
   const SKEY = 'pw.settings';
   function settings() {
-    try { return Object.assign({ theme: 'system', cvd: false }, JSON.parse(localStorage.getItem(SKEY)) || {}); } catch (e) { return { theme: 'system', cvd: false }; }
+    try { return Object.assign({ theme: 'dark', cvd: false }, JSON.parse(localStorage.getItem(SKEY)) || {}); } catch (e) { return { theme: 'dark', cvd: false }; }
   }
   function saveSettings(s) { localStorage.setItem(SKEY, JSON.stringify(s)); applySettings(); }
   function applySettings() {
@@ -153,7 +153,7 @@ const PW = (() => {
 
   // ---------- frame ----------
   const PAGES = [
-    ['desk.html', 'Desk'], ['index.html', 'Portfolio'], ['today.html', 'Today'], ['screener.html', 'Screener'], ['map.html', 'Map'],
+    ['index.html', 'Desk'], ['portfolio.html', 'Portfolio'], ['today.html', 'Today'], ['screener.html', 'Screener'], ['map.html', 'Map'],
     ['market.html', 'Market'], ['calendar.html', 'Calendar'], ['insiders.html', 'Insiders'], ['compare.html', 'Compare'], ['about.html', 'About'],
   ];
   // ---------- icons (simple line icons, 24px grid) ----------
@@ -253,6 +253,8 @@ const PW = (() => {
     return box;
   }
 
+  // who built the site; add the LinkedIn address here and it appears in the footer, the About page and the Desk
+  const AUTHOR = { name: 'Andrew Kroeger', github: 'https://github.com/akroeger2004', linkedin: '' };
   function footer() {
     const foot = el('footer', { class: 'footer' });
     const pages = el('div', null, el('h4', { text: 'Pages' }), PAGES.map(([href, label]) => el('a', { href, text: label })));
@@ -265,7 +267,9 @@ const PW = (() => {
         el('a', { href: 'about.html', text: 'How it works' }),
         el('a', { href: 'https://github.com/akroeger2004/portfolio-watch', target: '_blank', rel: 'noopener noreferrer', text: 'Source code on GitHub ↗' }),
         el('a', { href: 'https://github.com/akroeger2004/portfolio-watch/issues', target: '_blank', rel: 'noopener noreferrer', text: 'Daily market reports ↗' }),
-        el('a', { href: 'today.html#status', text: 'Data status' })),
+        el('a', { href: 'today.html#status', text: 'Data status' }),
+        el('a', { href: AUTHOR.github, target: '_blank', rel: 'noopener noreferrer', text: 'Built by ' + AUTHOR.name + ' ↗' }),
+        AUTHOR.linkedin ? el('a', { href: AUTHOR.linkedin, target: '_blank', rel: 'noopener noreferrer', text: 'LinkedIn ↗' }) : null),
       status),
     el('div', { class: 'fine' }, el('span', { text: 'Data: Nasdaq, Yahoo Finance, CNN, FRED, BLS, the Federal Reserve, State Street. Charts on stock pages by TradingView.' }),
       el('span', { text: 'For information only. Not investment advice.' })));
@@ -276,7 +280,8 @@ const PW = (() => {
       const stale = (Date.now() - built.getTime()) / 36e5 > 30;
       const ok = (st.sources || []).filter((x) => x.ok).length;
       status.replaceChildren(el('h4', { text: 'Data' }),
-        el('p', null, `Prices as of the ${fmt.dateLong(st.asof)} close. Updated ${built.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`),
+        el('p', null, st.intraday ? `Prices from the midday refresh on ${fmt.dateLong(st.asof)}, ${built.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} New York time; closing prices arrive after 4 p.m.`
+          : `Prices as of the ${fmt.dateLong(st.asof)} close. Updated ${built.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`),
         el('p', null, `${fmt.int(st.items)} symbols · ${ok} of ${(st.sources || []).length} sources working` + (st.days_with_success ? ` · ${st.days_with_success} day${st.days_with_success === 1 ? '' : 's'} of history` : '')),
         ...(stale ? [el('p', null, el('span', { class: 'pill warn', text: 'Data is more than a day old' }))] : []));
     });
@@ -294,7 +299,7 @@ const PW = (() => {
         const s = await r.json();
         if (s.built && s.built > loadedBuilt) {
           document.body.append(el('div', { class: 'update-bar', role: 'status' },
-            `New data from the ${fmt.dateLong(s.asof)} close is ready.`,
+            s.intraday ? 'New midday prices are ready.' : `New data from the ${fmt.dateLong(s.asof)} close is ready.`,
             el('button', { class: 'btn small primary', type: 'button', onclick: () => location.reload() }, 'Refresh')));
         }
       } catch (e) { /* offline: try again later */ }
@@ -589,6 +594,14 @@ const PW = (() => {
   }
 
   /* Color for a percent change on the map: gray at 0, full red/green at +-limit. */
+  // dark or white text, whichever reads better on a tile colour ('rgb(r, g, b)')
+  function inkOn(color) {
+    const m = String(color).match(/(\d+)\D+(\d+)\D+(\d+)/);
+    if (!m) return '#fff';
+    const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
+    const L = 0.2126 * f(+m[1]) + 0.7152 * f(+m[2]) + 0.0722 * f(+m[3]);
+    return L > 0.2 ? '#04070d' : '#fff';
+  }
   function heat(v, limit) {
     const neg = css('--map-neg').split(',').map(Number), mid = css('--map-mid').split(',').map(Number), pos = css('--map-pos').split(',').map(Number);
     if (!isNum(v)) return `rgb(${mid.join(',')})`;
@@ -802,11 +815,11 @@ const PW = (() => {
   }
 
   return {
-    watch, star, picker, findings, columns, ask: askClaude, icon, logo, PAGES, openSettings,
+    watch, star, picker, findings, columns, ask: askClaude, icon, logo, PAGES, openSettings, AUTHOR,
     onFrame: (fn) => frameHooks.push(fn), onRender: (fn) => renderHooks.push(fn),
     el, svg, append, fmt, cls, signed, isNum, todayISO, addDays, daysBetween,
     json, optional, screener, dates, hist, hists, settings, saveSettings, isDark, css,
     boot, toast, copy, claude, tip, untip, tipRow, drawn, redraw,
-    lineChart, spark, bars, gauge, squarify, heat, table, seg, tickerLink, niceTicks,
+    lineChart, spark, bars, gauge, squarify, heat, inkOn, table, seg, tickerLink, niceTicks,
   };
 })();

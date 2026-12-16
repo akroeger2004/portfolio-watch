@@ -90,11 +90,24 @@ def relevant(items, sym, name):
     pats = [re.compile(r"(?<![\w$])" + re.escape(w) + r"(?!\w)") for w in words]
     ticker = re.compile(r"(?<![\w$])" + re.escape(sym.lower().replace("-", ".")) + r"(?!\w)")
     keep = [x for x in items if any(p.search(x["t"].lower()) for p in pats)]
+    # lists and match-ups ("Top 5 stocks to watch", "A vs. B: which is the better buy?") rarely explain a move
+    specific = [x for x in keep if not is_listicle(x["t"])]
+    keep = specific or keep
 
     def score(x):
         low = x["t"].lower()
         return 3 * low.startswith("why") + 2 * bool(ticker.search(low)) + min(3, len(set(_MOVE_WORDS.findall(low))))
     return sorted(keep, key=lambda x: (score(x), x["ts"] or ""), reverse=True)
+
+
+_LISTICLE = re.compile(r"^(top|best|the \d+)\s+\d*\s*\w*\s*(stocks?|picks?|names|reasons|things|ways)\b|\b\d+\s+(stocks|reasons|things|ways|picks)\b"
+                       r"|\bstocks? to (buy|watch|own|sell)\b|\bvs\.?\s|\bversus\b|\bwhich (is|one|stock)\b.*\bbetter\b|\bbetter buy\b", re.I)
+_TICKER_TAG = re.compile(r"\((?:NYSE|NASDAQ|NYSEARCA|NYSEAMERICAN|AMEX|BATS|OTC)\s*:", re.I)
+
+
+def is_listicle(title):
+    """A roundup or comparison rather than news about one company."""
+    return bool(_LISTICLE.search(title)) or len(_TICKER_TAG.findall(title)) >= 3
 
 
 def _feed(url, now, sym, name, max_age_days=3):

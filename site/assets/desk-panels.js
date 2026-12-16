@@ -167,7 +167,7 @@ window.DESK_PANELS = function (DK) {
 
   function pPort() {
     if (!v) {
-      return { say: 'No portfolio in this browser yet.', body: el('div', null, el('p', { class: 'pnl-note', text: 'Import your holdings or load the sample portfolio on the home page; everything stays in this browser.' }), el('a', { class: 'ch-cta', href: 'index.html', text: 'LOAD A PORTFOLIO' })) };
+      return { say: 'No portfolio in this browser yet.', body: el('div', null, el('p', { class: 'pnl-note', text: 'Import your holdings or load the sample portfolio on the home page; everything stays in this browser.' }), el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' })) };
     }
     const mover = v.rows.filter((r) => isNum(r.day)).sort((a, b) => Math.abs(b.day) - Math.abs(a.day))[0];
     const since = hist && isNum(hist.ret) ? el('div', { class: 'port-since' },
@@ -216,7 +216,7 @@ window.DESK_PANELS = function (DK) {
         PW.squarify(x.list.map((r) => r.mcap), R.x, R.y, R.w, R.h).forEach((b, j) => {
           const r = x.list[j];
           if (b.w < 1 || b.h < 1) return;
-          const t = el('div', { style: { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px', background: heat(r.chg) } },
+          const t = el('div', { role: 'link', tabindex: '-1', 'aria-label': `${r.t} ${fmt.signedPct(r.chg)}`, style: { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px', background: heat(r.chg), color: PW.inkOn(heat(r.chg)) } },
             b.w > 30 && b.h > 14 ? r.t : '', b.w > 54 && b.h > 34 ? el('small', { text: fmt.signedPct(r.chg, 1) }) : null);
           t.addEventListener('pointermove', (e) => PW.tip(e, el('div', { class: 't-head', text: `${r.t} · ${short(r.n)}` }), PW.tipRow('Today', fmt.signedPct(r.chg)), PW.tipRow('Market value', fmt.big(r.mcap, true))));
           t.addEventListener('pointerleave', PW.untip);
@@ -510,6 +510,119 @@ window.DESK_PANELS = function (DK) {
     };
   }
 
+  // ---------- the portfolio page's tools, as panels ----------
+  let checksCache = null;
+  DK.checks = () => {  // the rule-based checks from the portfolio page (concentration, overlap, losses, trends…)
+    if (!v || !lt) return [];
+    if (!checksCache) { try { checksCache = PF.flags({ v, lt, S, fg, upcoming: [], today }); } catch (e) { console.warn(e); checksCache = []; } }
+    return checksCache;
+  };
+  function pChecks() {
+    if (!v) return { say: 'Load a portfolio to see the checks.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
+    const list = DK.checks();
+    const ic = { alert: '!', watch: '•', info: 'i' };
+    return {
+      say: list.length ? el('span', null, el('em', { text: `${list.filter((f) => f.level !== 'info').length} to watch` }), `, ${list.filter((f) => f.level === 'info').length} for information. ${isSample ? 'Sample portfolio.' : ''}`) : 'Nothing stands out today.',
+      body: el('div', null, list.map((f) => el('div', { class: 'chk chk-' + f.level }, el('i', { text: ic[f.level] || 'i' }),
+        el('div', null, f.href ? el('a', { class: 'hl', href: f.href, text: f.title }) : el('b', { text: f.title }), el('span', { text: f.detail || '' }))))),
+    };
+  }
+  function pMix() {
+    if (!v || !lt) return { say: 'Load a portfolio to compare its sectors with the S&P 500.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
+    const list = lt.sectors.filter((x) => x.pct >= 0.5);
+    const max = Math.max(...list.map((x) => Math.max(x.pct, x.sp500 || 0)), 1);
+    const over = list.filter((x) => isNum(x.sp500)).sort((a, b) => (b.pct - b.sp500) - (a.pct - a.sp500))[0];
+    return {
+      say: over ? el('span', null, 'Most overweight against the S&P 500: ', el('em', { text: over.name }), ` (${fmt.pct(over.pct, 1)} vs ${fmt.pct(over.sp500, 1)}).`) : 'Sector mix, counting what your ETFs hold.',
+      body: el('div', null, el('div', { class: 'legend' }, el('span', { class: 'lg-mine', text: isSample ? 'sample' : 'yours' }), el('span', { class: 'lg-sp', text: 'S&P 500' })),
+        list.map((x) => el('div', { class: 'mix-row' }, el('span', { class: 'n', text: SHORT[x.name] || x.name }),
+          el('div', { class: 'mix-bars' }, el('i', { class: 'mine', style: { width: (x.pct / max) * 100 + '%' } }), isNum(x.sp500) ? el('i', { class: 'sp', style: { width: (x.sp500 / max) * 100 + '%' } }) : null),
+          el('span', { class: 'p', text: fmt.pct(x.pct, 1) }), el('span', { class: 'w', text: isNum(x.sp500) ? fmt.pct(x.sp500, 1) : '–' })))),
+    };
+  }
+  let sensP = null;
+  function sensitivities() {  // each holding's measured response to the market, the 10-year yield and oil over the past year
+    if (!sensP) {
+      sensP = PW.hists(['^TNX', 'CL=F', 'SPY']).then((HX) => {
+        const H = { ...((hist && hist.H) || {}), ...HX }, D = DK.D, n = D.length, start = Math.max(1, n - 252);
+        const series = (c, diff) => { const o = []; for (let i = start; i < n; i++) o.push(c && isNum(c[i]) && isNum(c[i - 1]) ? (diff ? c[i] - c[i - 1] : c[i] / c[i - 1] - 1) : null); return o; };
+        const slope = (yv, xv) => {
+          const pairs = yv.map((y, i) => [xv[i], y]).filter(([x, y]) => isNum(x) && isNum(y));
+          if (pairs.length < 60) return 0;
+          const mx = pairs.reduce((a, q) => a + q[0], 0) / pairs.length, my = pairs.reduce((a, q) => a + q[1], 0) / pairs.length;
+          let c = 0, vv = 0;
+          pairs.forEach(([x, y]) => { c += (x - mx) * (y - my); vv += (x - mx) ** 2; });
+          return vv ? c / vv : 0;
+        };
+        const mkt = series(H.SPY && H.SPY.c), rate = series(H['^TNX'] && H['^TNX'].c, true), oil = series(H['CL=F'] && H['CL=F'].c);
+        return Promise.all(v.rows.filter((r) => isNum(r.value) && r.value > 0).map(async (r) => {
+          const h = H[r.s] || await PW.hist(r.s), rr = series(h && h.c);
+          return { s: r.s, value: r.value, beta: slope(rr, mkt), rate: slope(rr, rate), oil: slope(rr, oil) };
+        }));
+      });
+    }
+    return sensP;
+  }
+  const whatIf = { mkt: 0, rate: 0, oil: 0 };
+  function pWhatIf() {
+    if (!v) return { say: 'Load a portfolio to try market moves on it.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
+    const sayEl = el('span', null, 'Measuring how each holding has moved with the market, rates and oil…');
+    const out = el('div', { class: 'wi-out' });
+    const slider = (label, key, min, max, step, show) => {
+      const val = el('b', { text: show(whatIf[key]) });
+      const input = el('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(whatIf[key]), 'aria-label': label });
+      input.addEventListener('input', () => { whatIf[key] = +input.value; val.textContent = show(whatIf[key]); draw(); });
+      return el('label', { class: 'wi-row' }, el('span', { text: label }), input, val);
+    };
+    let sens = null;
+    const draw = () => {
+      if (!sens) return;
+      const rows = sens.map((x) => ({ s: x.s, d: x.value * (x.beta * whatIf.mkt / 100 + x.rate * whatIf.rate + x.oil * whatIf.oil / 100) }));
+      const total = rows.reduce((a, x) => a + x.d, 0), max = Math.max(...rows.map((x) => Math.abs(x.d)), 1);
+      sayEl.replaceChildren('Estimated change: ', el('em', { text: `${fmt.signedMoney(total, 0)} (${fmt.signedPct((total / v.total) * 100, 1)})` }), whatIf.mkt || whatIf.rate || whatIf.oil ? '.' : '. Move a slider.');
+      out.replaceChildren(...rows.sort((a, b) => a.d - b.d).map((x) => el('div', { class: 'mv-row', style: { gridTemplateColumns: '56px 1fr 74px' } }, tk(x.s),
+        bar((Math.abs(x.d) / max) * 100, x.d >= 0 ? 'var(--pos)' : 'var(--neg)'), el('span', { class: 'c ' + pos(x.d), style: { textAlign: 'right' }, text: fmt.signedMoney(x.d, 0) }))));
+    };
+    sensitivities().then((x) => { sens = x; draw(); }).catch(() => sayEl.replaceChildren('Could not load the price histories.'));
+    return {
+      say: sayEl,
+      body: el('div', null, slider('S&P 500 moves', 'mkt', -25, 25, 1, (x) => fmt.signedPct(x, 0)), slider('10-year yield changes', 'rate', -1, 1, 0.05, (x) => (x > 0 ? '+' : '') + fmt.num(x, 2) + ' pts'),
+        slider('Oil moves', 'oil', -40, 40, 2, (x) => fmt.signedPct(x, 0)), out,
+        el('p', { class: 'pnl-note', text: 'Each holding responds by its past year’s sensitivity to each factor; effects are added, so treat combinations as a rough guide.' })),
+    };
+  }
+  const dep = { amt: 500, mode: 'mix', t: '' };
+  function pDeposit() {
+    if (!v) return { say: 'Load a portfolio to plan a deposit.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
+    const sayEl = el('span'), out = el('div');
+    const amt = el('input', { type: 'number', min: '1', step: '50', value: String(dep.amt), 'aria-label': 'Deposit amount in dollars', class: 'dep-in' });
+    const mode = el('select', { 'aria-label': 'How to invest it', class: 'dep-in' }, el('option', { value: 'mix', text: 'Keep my mix' }), el('option', { value: 'one', text: 'All into one stock or ETF' }));
+    mode.value = dep.mode;
+    const tick = el('input', { type: 'text', placeholder: 'Ticker, e.g. VOO', value: dep.t, 'aria-label': 'Ticker to buy', class: 'dep-in', style: { textTransform: 'uppercase', width: '110px' } });
+    const draw = () => {
+      dep.amt = Math.max(0, +amt.value || 0); dep.mode = mode.value; dep.t = tick.value.trim().toUpperCase();
+      tick.style.display = dep.mode === 'one' ? '' : 'none';
+      const rows = v.rows.filter((r) => isNum(r.value) && isNum(r.price) && r.price > 0).map((r) => ({ s: r.s, price: r.price, value: r.value, buy: 0 }));
+      const invested = rows.reduce((a, r) => a + r.value, 0);
+      if (dep.mode === 'mix') rows.forEach((r) => { r.buy = invested ? (dep.amt * r.value) / invested : 0; });
+      else if (S.by[dep.t]) {
+        let r = rows.find((x) => x.s === dep.t);
+        if (!r) { r = { s: dep.t, price: S.by[dep.t].price, value: 0, buy: 0, fresh: true }; rows.push(r); }
+        r.buy = dep.amt;
+      }
+      const total = v.total + (dep.mode === 'one' && !S.by[dep.t] ? 0 : dep.amt);
+      sayEl.replaceChildren(dep.mode === 'one' && !S.by[dep.t] ? 'Type a ticker to see the new mix.' : el('span', null, `Investing ${fmt.money(dep.amt, 0)} takes ${isSample ? 'the sample' : 'you'} to `, el('em', { text: fmt.money(total, 0) }), '.'));
+      out.replaceChildren(el('div', { class: 'dep-row h' }, ['Holding', 'Buy', 'Shares', 'Weight now', 'After'].map((x) => el('span', { text: x }))),
+        ...rows.map((r) => el('div', { class: 'dep-row' + (r.buy ? ' on' : '') }, tk(r.s), el('span', { text: r.buy ? fmt.money(r.buy, 0) : '–' }),
+          el('span', { text: r.buy ? fmt.num(r.buy / r.price, 3) : '–' }), el('span', { text: r.fresh ? 'new' : fmt.pct((r.value / v.total) * 100, 1) }),
+          el('span', { class: r.buy ? 'pos' : '', text: fmt.pct(((r.value + r.buy) / total) * 100, 1) }))));
+    };
+    [amt, mode, tick].forEach((x) => x.addEventListener('input', draw));
+    draw();
+    return { say: sayEl, body: el('div', null, el('div', { class: 'dep-ctl' }, el('span', { text: '$' }), amt, mode, tick), out,
+      el('p', { class: 'pnl-note', text: 'Fractional shares at the last price; check your broker’s minimums and fees. The portfolio page has the full calculator.' })) };
+  }
+
   Object.assign(DK, { SIGNALS, COLS, signalRows, openSignal, parseScreen, insights });
   return {
     MKT: { t: 'Market monitor', w: 4, h: 3, about: 'Indices, rates, the dollar, commodities, crypto and futures', make: pMarket },
@@ -532,5 +645,9 @@ window.DESK_PANELS = function (DK) {
     HILO: { t: '52-week highs & lows', w: 3, h: 3, link: true, about: 'Stocks over $2B at new highs and lows', make: pHilo },
     DVD: { t: 'Dividends', w: 4, h: 3, link: true, about: 'Your next dividends and big payers going ex soon', make: pDiv },
     SIG: { t: 'Signals', w: 4, h: 3, link: true, about: 'The screener’s 16 one-click signals with today’s counts', make: pSignals },
+    CHK: { t: 'Checks', w: 4, h: 3, about: 'Concentration, overlap, losses and trends in your holdings', make: pChecks },
+    MIX: { t: 'Sector mix', w: 4, h: 3, about: 'Your sectors, counting ETFs, against the S&P 500', make: pMix },
+    WHAT: { t: 'What if', w: 4, h: 3, about: 'Move the market, rates or oil and see your dollars change', make: pWhatIf },
+    DEP: { t: 'Deposit planner', w: 4, h: 3, about: 'How much of each holding a new deposit buys, and the new mix', make: pDeposit },
   };
 };
