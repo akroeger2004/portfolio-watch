@@ -158,6 +158,7 @@ def refresh(yahoo, symbols, etfs, fund_store, insider_store, today, budget, prio
     since = (dt.date.fromisoformat(today) - dt.timedelta(days=365)).isoformat()
     done = failed = 0
     blocked = 0
+    changes = []
     for sym in pick_due(symbols, fund_store, budget, priority):
         if deadline and time.time() > deadline:
             log("fundamentals: out of time")
@@ -180,9 +181,25 @@ def refresh(yahoo, symbols, etfs, fund_store, insider_store, today, budget, prio
         rec = extract_etf(res) if is_etf else extract_stock(res)
         rec = {k: v for k, v in rec.items() if v not in (None, [], {})}
         rec["t"] = today
+        change = analyst_change(fund_store.get(sym) or {}, rec, sym, today)
+        if change:
+            changes.append(change)
         fund_store[sym] = rec
         if not is_etf:
             insider_store[sym] = extract_insiders(res, since)
         done += 1
         time.sleep(pause)
-    return {"refreshed": done, "failed": failed}
+    return {"refreshed": done, "failed": failed, "changes": changes}
+
+
+def analyst_change(old, new, sym, today):
+    """An analyst change log entry when the average rating moved 0.05+ or the average target 1%+."""
+    if not old.get("t") or old.get("t") == today:
+        return None
+    r0, r1, t0, t1 = old.get("rec"), new.get("rec"), old.get("target"), new.get("target")
+    moved_rating = r0 is not None and r1 is not None and abs(r1 - r0) >= 0.05
+    moved_target = t0 and t1 and abs(t1 / t0 - 1) >= 0.01
+    if not (moved_rating or moved_target):
+        return None
+    return {"d": today, "s": sym, "kind": "analyst", "rec0": r0, "rec1": r1, "tgt0": t0, "tgt1": t1,
+            "n": new.get("recn"), "since": old.get("t")}

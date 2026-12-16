@@ -14,7 +14,7 @@ import os
 import time
 from pathlib import Path
 
-from . import calc, calendars, fundamentals, macro, net, universe
+from . import calc, calendars, fundamentals, history, macro, net, report, universe
 
 COLS = [
     "t", "n", "type", "sec", "ind", "ctry", "exch", "idx", "mcap", "price", "chg", "vol", "avgvol", "relvol",
@@ -23,7 +23,7 @@ COLS = [
     "rec", "recn", "target", "upside",
     "pw", "pm", "pq", "ph", "pytd", "py", "p2y",
     "rsi", "s20", "s50", "s200", "h52", "l52", "dd", "vol1m", "beta", "beta5", "gap", "streak",
-    "gc", "dc", "nh", "nl", "earn", "earnt", "er", "aum", "yld", "ipo", "emp", "fd",
+    "gc", "dc", "nh", "nl", "earn", "earnt", "er", "aum", "yld", "ipo", "emp", "fd", "divrate", "exdiv",
 ]
 MIN_ETF_VOLUME = 20000
 
@@ -100,6 +100,8 @@ def build(args):
     fund_store = load_json(st / "fundamentals.json", {})
     insider_store = load_json(st / "insiders.json", {})
     earn_store = load_json(st / "earnings.json", {})
+    div_store = load_json(st / "dividends.json", {})
+    change_log = load_json(st / "changes.json", {"analysts": [], "listings": []})
 
     # ---- universe ----
     stocks = run.step("stocks", universe.fetch_stocks)
@@ -109,6 +111,8 @@ def build(args):
         keep = sorted(stocks, key=lambda s: -(stocks[s]["mcap"] or 0))[:args.limit]
         stocks = {s: stocks[s] for s in keep}
     etf_names = run.step("etfs", universe.fetch_etfs) or {}
+    # some funds and trusts (IBIT, GLD, ...) are in Nasdaq's stock list too: count them once, as ETFs
+    stocks = {s: v for s, v in stocks.items() if s not in etf_names}
     sp500 = run.step("sp500", universe.fetch_sp500) or load_json(st / "sp500.json", {})
     ndx = run.step("nasdaq100", universe.fetch_nasdaq100) or load_json(st / "ndx.json", {})
     if args.limit:
@@ -183,9 +187,17 @@ def build(args):
     priority = set(sp500) | set(ndx) | set(universe.CORE_ETFS)
     fund_syms = list(stocks) + list(etfs)
     res = run.step("fundamentals", fundamentals.refresh, yahoo, fund_syms, set(etfs), fund_store, insider_store,
-                   run.today, args.fund_budget, priority=priority, deadline=run.deadline - 120, log=log)
+                   run.today, args.fund_budget, priority=priority, deadline=run.deadline - 240, log=log)
     if res:
-        log(f"fundamentals: {res}; {sum(1 for s in fund_syms if s in fund_store)} of {len(fund_syms)} symbols have data")
+        log(f"fundamentals: {res['refreshed']} refreshed, {res['failed']} failed, {len(res['changes'])} analyst changes; "
+            f"{sum(1 for s in fund_syms if s in fund_store)} of {len(fund_syms)} symbols have data")
+
+    # ---- dividends, IPOs, the economy ----
+    n_div = run.step("dividend calendar", calendars.update_dividends, div_store, run.today, budget=args.earnings_budget, log=log)
+    ipos = run.step("ipo calendar", calendars.fetch_ipos, run.today, log=log)
+    if ipos is None:
+        ipos = load_json(st / "ipos.json", [])
+    economy = run.step("economy", macro.fetch_economy, log=log) or load_json(st / "economy.json", [])
 
     # ---- write ----
     earn_hist = calendars.earnings_by_symbol(earn_store)
@@ -194,37 +206,104 @@ def build(args):
     for sym, day, when, *_ in upcoming:
         next_earn.setdefault(sym, (day, when))
 
+    div_upcoming = calendars.upcoming_dividends(div_store, run.today)
+    next_ex = {}
+    for sym, ex, *_ in div_upcoming:
+        next_ex.setdefault(sym, ex)
     rows = []
     for s in list(stocks) + list(etfs):
-        rows.append(screener_row(s, stocks.get(s), etfs.get(s), quotes.get(s) or {}, tech.get(s) or {},
-                                 fund_store.get(s) or {}, sp500, ndx, next_earn.get(s), run.today))
+        row = screener_row(s, stocks.get(s), etfs.get(s), quotes.get(s) or {}, tech.get(s) or {},
+                           fund_store.get(s) or {}, sp500, ndx, next_earn.get(s), run.today)
+        q = quotes.get(s) or {}
+        row[COLS.index("divrate")] = rnd(q.get("dividendRate") or q.get("trailingAnnualDividendRate") or None, 4)
+        row[COLS.index("exdiv")] = next_ex.get(s)
+        rows.append(row)
     write_json(run.out / "screener.json", {"asof": dates[-1], "built": utc_now(), "cols": COLS, "rows": rows})
     log(f"screener: {len(rows)} rows")
 
-    write_hist(run.out / "hist", dates, series, stocks, etfs, earn_hist, insider_store, fund_store, run.today)
-    write_json(run.out / "market.json", market_data(dates, series, tech, quotes, sp500, stocks, fred))
+    div_hist = calendars.dividends_by_symbol(div_store)
+    write_hist(run.out / "hist", dates, series, stocks, etfs, earn_hist, insider_store, fund_store, run.today, div_hist)
+    market = market_data(dates, series, tech, quotes, sp500, stocks, fred)
+    market["economy"] = economy
+    write_json(run.out / "market.json", market)
     if fg:
         write_json(run.out / "feargreed.json", fg)
+    results = calendars.earnings_results(earn_store, series, dates, run.today)
     write_json(run.out / "calendar.json", {
         "today": run.today, "types": calendars.ECON, "econ": econ,
         "earnings": [[s, d, w, rnd(est), n, q] for s, d, w, est, n, q in upcoming],
+        "results": results,
+        "dividends": [[s, ex, rnd(a, 4), pay, rnd(ann, 4)] for s, ex, a, pay, ann in div_upcoming],
+        "ipos": ipos,
     })
     write_json(run.out / "insiders.json", insider_feed(insider_store, run.today))
     write_json(run.out / "indexes.json", {"sp500": sp500, "ndx": ndx})
-    status = {"built": utc_now(), "asof": dates[-1], "today": run.today, "seconds": round(time.time() - run.start),
-              "steps": run.steps, "counts": {"stocks": len(stocks), "etfs": len(etfs), "closes": len(series),
-                                              "fundamentals": sum(1 for s in fund_syms if s in fund_store)}}
+
+    # ---- daily snapshot, listings and analyst changes ----
+    by_sym = {r[0]: dict(zip(COLS, r)) for r in rows}
+    snaps = st / "snapshots"
+    new_today = gone_today = []
+    if not args.limit and run.steps.get("stocks", {}).get("ok") and run.steps.get("quotes", {}).get("ok"):
+        prev_day = history.previous_day(snaps, run.today)
+        snap_rows = [{**{c: v.get(c) for c in history.SNAP_COLS}, "n": v.get("n")} for v in by_sym.values()]
+        history.write_snapshot(snaps, run.today, snap_rows)
+        history.prune(snaps, run.today)
+        if prev_day:
+            prev = history.read_snapshot(snaps / f"{prev_day}.csv.gz")
+            new_today, gone_today = history.listing_changes(prev, snap_rows, run.today)
+            for e in new_today:
+                e["n"] = by_sym[e["s"]].get("n")
+                e["ipo"] = by_sym[e["s"]].get("ipo")
+            for e in gone_today:
+                e["n"] = prev.get(e["s"], {}).get("n")
+            if len(new_today) + len(gone_today) > 300:  # a partial list on one of the two days, not real listings
+                log(f"listings: {len(new_today)} new and {len(gone_today)} gone looks like a bad list; not logged")
+                new_today = gone_today = []
+        change_log["listings"] = history.merge_log(change_log.get("listings", []), new_today + gone_today, run.today,
+                                                   replace_kinds=("new", "gone"))
+    analyst = (res or {}).get("changes") or []
+    for e in analyst:
+        e["name"] = (by_sym.get(e["s"]) or {}).get("n")
+    change_log["analysts"] = history.merge_log(change_log.get("analysts", []), analyst, run.today)
+    write_json(run.out / "changes.json", {"today": run.today, **change_log})
+
+    days = history.snapshot_days(snaps)
+    counts = {
+        "stocks": len(stocks), "etfs": len(etf_names), "sp500": len(sp500), "nasdaq100": len(ndx), "quotes": len(quotes),
+        "closes": len(series), "earnings calendar": n or 0, "economic calendar": len(econ), "treasury yields": len(fred),
+        "fear and greed": 1 if fg and not fg.get("stale") else 0, "fundamentals": (res or {}).get("refreshed", 0),
+        "dividend calendar": n_div or 0, "ipo calendar": len(ipos), "economy": len(economy),
+    }
+    status = {
+        "run_time": utc_now(), "built": utc_now(), "asof": dates[-1], "today": run.today,
+        "first_run_date": days[0] if days else run.today, "days_with_success": len(days),
+        "items": len(rows), "new_today": len(new_today), "gone_today": len(gone_today),
+        "seconds": round(time.time() - run.start),
+        "sources": [{"name": k, "ok": v["ok"], "count": counts.get(k), "seconds": v["seconds"], "error": v.get("error")}
+                    for k, v in run.steps.items()],
+        "steps": run.steps,
+        "counts": {"stocks": len(stocks), "etfs": len(etfs), "closes": len(series),
+                   "fundamentals": sum(1 for s in fund_syms if s in fund_store)},
+    }
     write_json(run.out / "status.json", status)
+    if args.issue:
+        run.step("daily issue", report.publish, status, by_sym, market, fg, change_log, upcoming, econ, calendars.ECON,
+                 results, run.today, log=log)
 
     # ---- state for the next run ----
     write_json(st / "fundamentals.json", fund_store)
     write_json(st / "insiders.json", insider_store)
     write_json(st / "earnings.json", earn_store)
+    write_json(st / "dividends.json", div_store)
+    write_json(st / "changes.json", change_log)
+    write_json(st / "ipos.json", ipos)
+    write_json(st / "economy.json", economy)
     write_json(st / "econ.json", econ)
     write_json(st / "sp500.json", sp500)
     write_json(st / "ndx.json", ndx)
     if fg and not fg.get("stale"):
         write_json(st / "feargreed.json", fg)
+    (st / "last_success").write_text(run.today + "\n", encoding="utf-8")
     log(f"done in {time.time() - run.start:.0f}s")
     return status
 
@@ -287,7 +366,7 @@ def screener_row(s, stock, etf_name, q, t, f, sp500, ndx, next_earn, today):
     return [v.get(c) for c in COLS]
 
 
-def write_hist(folder, dates, series, stocks, etfs, earn_hist, insider_store, fund_store, today):
+def write_hist(folder, dates, series, stocks, etfs, earn_hist, insider_store, fund_store, today, div_hist=None):
     """One small file per symbol: closes aligned to dates.json, past earnings, insider trades, ETF holdings."""
     folder.mkdir(parents=True, exist_ok=True)
     write_json(folder / "_dates.json", dates)
@@ -304,6 +383,8 @@ def write_hist(folder, dates, series, stocks, etfs, earn_hist, insider_store, fu
                         "stockPct": rnd(f.get("stockPct"), 1), "bondPct": rnd(f.get("bondPct"), 1)}
         if s in stocks and f.get("website"):
             doc["web"] = f["website"]
+        if div_hist and div_hist.get(s):
+            doc["d"] = [[ex, rnd(a, 4), pay] for ex, a, pay in div_hist[s]]
         write_json(folder / f"{s}.json", doc)
 
 
@@ -362,6 +443,7 @@ def main():
     ap.add_argument("--earnings-budget", type=int, default=650)
     ap.add_argument("--minutes", type=float, default=45)
     ap.add_argument("--limit", type=int, default=0, help="only the N largest stocks (for testing)")
+    ap.add_argument("--issue", action="store_true", help="open (or update) today's GitHub issue with the market report")
     build(ap.parse_args())
 
 

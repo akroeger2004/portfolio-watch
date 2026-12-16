@@ -180,3 +180,166 @@ def fetch_econ(since, log=print):
         log(f"econ: FOMC calendar failed: {exc!r}")
     events.sort(key=lambda e: (e["date"], e["type"]))
     return events
+
+
+# ---- dividends (Nasdaq's dividend calendar: one date per request, by ex-dividend date) ----
+
+NASDAQ_DIVIDENDS = "https://api.nasdaq.com/api/calendar/dividends?date="
+NASDAQ_IPOS = "https://api.nasdaq.com/api/ipo/calendar?date="
+
+
+def us_date(text):
+    """'12/15/2026' -> '2026-12-15'; anything else -> None."""
+    m = re.fullmatch(r"\s*(\d{1,2})/(\d{1,2})/(\d{4})\s*", text or "")
+    if not m:
+        return None
+    try:
+        return dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2))).isoformat()
+    except ValueError:
+        return None
+
+
+def parse_dividend_day(rows):
+    out = []
+    for r in rows or []:
+        sym = (r.get("symbol") or "").strip()
+        if not sym or not re.fullmatch(r"[A-Z.\-/]{1,7}", sym):
+            continue
+        amt = r.get("dividend_Rate")
+        out.append({
+            "s": yahoo_symbol(sym),
+            "ex": us_date(r.get("dividend_Ex_Date")),
+            "pay": us_date(r.get("payment_Date")),
+            "amt": float(amt) if isinstance(amt, (int, float)) else num(amt),
+            "annual": num(r.get("indicated_Annual_Dividend")) if not isinstance(r.get("indicated_Annual_Dividend"), (int, float)) else float(r["indicated_Annual_Dividend"]),
+        })
+    return out
+
+
+def update_dividends(store, today, back_days=400, ahead_days=45, budget=450, pause=0.2, log=print):
+    """Same scheme as update_earnings: fill missing days, refresh the last week and what is ahead."""
+    t = dt.date.fromisoformat(today)
+    days = store.setdefault("days", {})
+    recent = weekdays(t - dt.timedelta(days=7), t + dt.timedelta(days=ahead_days))
+    missing = [d for d in weekdays(t - dt.timedelta(days=back_days), t - dt.timedelta(days=8)) if d not in days]
+    fetched = failed = 0
+    for day in (recent + sorted(missing, reverse=True))[:budget]:
+        try:
+            j = net.get_json(NASDAQ_DIVIDENDS + day, retries=2)
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            if failed >= 10:
+                log(f"dividend calendar: stopping after {failed} failures ({exc!r})")
+                break
+            continue
+        days[day] = parse_dividend_day((((j or {}).get("data") or {}).get("calendar") or {}).get("rows"))
+        fetched += 1
+        time.sleep(pause)
+    oldest = (t - dt.timedelta(days=back_days + 30)).isoformat()
+    for day in [d for d in days if d < oldest]:
+        del days[day]
+    return fetched
+
+
+def dividends_by_symbol(store):
+    """{symbol: [[ex date, amount, pay date], ...]} oldest first."""
+    out = {}
+    for day in sorted(store.get("days", {})):
+        for r in store["days"][day]:
+            out.setdefault(r["s"], []).append([r.get("ex") or day, r.get("amt"), r.get("pay")])
+    return out
+
+
+def upcoming_dividends(store, today, days=45):
+    end = (dt.date.fromisoformat(today) + dt.timedelta(days=days)).isoformat()
+    out = []
+    for day in sorted(store.get("days", {})):
+        if today <= day <= end:
+            for r in store["days"][day]:
+                out.append([r["s"], r.get("ex") or day, r.get("amt"), r.get("pay"), r.get("annual")])
+    return out
+
+
+# ---- IPOs ----
+
+def parse_ipos(j):
+    """Nasdaq's IPO calendar for one month -> [{s, name, exch, price, shares, value, date, status}]."""
+    d = (j or {}).get("data") or {}
+    out = []
+
+    def rows(block):
+        if not isinstance(block, dict):
+            return []
+        r = block.get("rows")
+        if r is None and isinstance(block.get("upcomingTable"), dict):
+            r = block["upcomingTable"].get("rows")
+        return r or []
+
+    for status, block in (("priced", d.get("priced")), ("upcoming", d.get("upcoming")), ("filed", d.get("filed"))):
+        for r in rows(block):
+            date = us_date(r.get("pricedDate") or r.get("expectedPriceDate") or r.get("filedDate") or "")
+            out.append({
+                "s": (r.get("proposedTickerSymbol") or "").strip(), "name": (r.get("companyName") or "").strip(),
+                "exch": (r.get("proposedExchange") or "").strip(), "price": (r.get("proposedSharePrice") or "").strip(),
+                "shares": num(r.get("sharesOffered")), "value": num(r.get("dollarValueOfSharesOffered")),
+                "date": date, "status": status,
+            })
+    return out
+
+
+def fetch_ipos(today, log=print):
+    t = dt.date.fromisoformat(today)
+    months = []
+    for k in (-1, 0, 1):
+        m = (t.month - 1 + k) % 12 + 1
+        y = t.year + (t.month - 1 + k) // 12
+        months.append(f"{y}-{m:02d}")
+    out, seen = [], set()
+    for ym in months:
+        try:
+            for x in parse_ipos(net.get_json(NASDAQ_IPOS + ym, retries=2)):
+                key = (x["s"], x["name"], x["status"])
+                if key not in seen:
+                    seen.add(key)
+                    out.append(x)
+        except Exception as exc:  # noqa: BLE001
+            log(f"ipo calendar {ym} failed: {exc!r}")
+    out.sort(key=lambda x: (x["date"] or "9999", x["name"]))
+    return out
+
+
+def earnings_results(store, series, dates, today, days=75):
+    """Reports in the last `days` days with EPS, estimate, surprise and the stock's move.
+    series: {symbol: {date: close}}. Returns [[sym, date, time, eps, est, surprise %, move %], ...]."""
+    since = (dt.date.fromisoformat(today) - dt.timedelta(days=days)).isoformat()
+    ix = {d: i for i, d in enumerate(dates)}
+    out = []
+    for day in sorted(store.get("days", {})):
+        if not (since <= day < today):
+            continue
+        i = ix.get(day)
+        if i is None:
+            i = next((k for k, d in enumerate(dates) if d > day), None)
+        for r in store["days"][day]:
+            if r.get("eps") is None:
+                continue
+            by = series.get(r["s"])
+            move = None
+            if by and i is not None and i >= 1:
+                def ret(k):
+                    if k < 1 or k >= len(dates):
+                        return None
+                    a, b = by.get(dates[k - 1]), by.get(dates[k])
+                    return (b / a - 1) * 100 if a and b else None
+                r0, r1 = ret(i), ret(i + 1)
+                if r["time"] == "amc":
+                    move = r1
+                elif r["time"] == "bmo":
+                    move = r0
+                else:
+                    move = max((x for x in (r0, r1) if x is not None), key=abs, default=None)
+            est = r.get("est")
+            surprise = (r["eps"] - est) / abs(est) * 100 if est not in (None, 0) else None
+            out.append([r["s"], day, r["time"], r["eps"], est, None if surprise is None else round(surprise, 1),
+                        None if move is None else round(move, 2)])
+    return out

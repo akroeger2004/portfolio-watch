@@ -1,5 +1,6 @@
 """Treasury yields and credit spreads (FRED) and CNN's Fear & Greed Index."""
 import datetime as dt
+import time
 
 from . import net
 
@@ -71,3 +72,50 @@ def parse_cnn(j):
 
 def fetch_fear_greed(start):
     return parse_cnn(net.get_json(net.CNN_FG + start, headers=net.CNN_HEADERS))
+
+
+# ---- the economy (FRED, monthly/weekly/quarterly) ----
+# id: (name, how to show it, unit, what it means)
+ECON_SERIES = {
+    "CPIAUCSL": ("Inflation (CPI)", "yoy", "%", "Consumer prices against a year earlier."),
+    "CPILFESL": ("Core inflation (CPI less food and energy)", "yoy", "%", "The trend the Fed watches most closely in CPI."),
+    "PCEPILFE": ("Core PCE inflation", "yoy", "%", "The Fed's preferred inflation measure; its target is 2%."),
+    "UNRATE": ("Unemployment rate", "level", "%", "Share of the labor force without a job."),
+    "PAYEMS": ("Jobs added (payrolls)", "diff", "K", "Change in nonfarm payrolls from the month before, in thousands."),
+    "ICSA": ("Initial jobless claims", "level_k", "K", "New unemployment claims each week, in thousands. Rising claims flag a weakening job market."),
+    "A191RL1Q225SBEA": ("GDP growth", "level", "%", "Real GDP growth, quarter over quarter at an annual rate."),
+    "RSAFS": ("Retail sales", "yoy", "%", "Retail and food service sales against a year earlier."),
+    "UMCSENT": ("Consumer sentiment", "level", "", "University of Michigan index; lower means gloomier consumers."),
+    "MORTGAGE30US": ("30-year mortgage rate", "level", "%", "Average 30-year fixed mortgage rate (Freddie Mac, weekly)."),
+}
+
+
+def transform(points, how):
+    """Raw FRED points -> the series shown. yoy needs 12 monthly points before the first output."""
+    if how == "yoy":
+        by = dict(points)
+        out = []
+        for d, v in points:
+            prev = by.get(f"{int(d[:4]) - 1}{d[4:]}")
+            if prev:
+                out.append([d, round((v / prev - 1) * 100, 2)])
+        return out
+    if how == "diff":
+        return [[points[i][0], round(points[i][1] - points[i - 1][1], 1)] for i in range(1, len(points))]
+    if how == "level_k":
+        return [[d, round(v / 1000, 1)] for d, v in points]
+    return [[d, v] for d, v in points]
+
+
+def fetch_economy(start="2019-01-01", log=print):
+    out = []
+    for sid, (name, how, unit, about) in ECON_SERIES.items():
+        time.sleep(0.5)  # FRED slows down quick bursts of requests
+        try:
+            pts = transform(parse_fred_csv(net.get_text(f"{net.FRED_CSV}{sid}&cosd={start}")), how)
+        except Exception as exc:  # noqa: BLE001
+            log(f"economy: {sid} failed: {exc!r}")
+            continue
+        if pts:
+            out.append({"id": sid, "name": name, "unit": unit, "about": about, "points": pts})
+    return out

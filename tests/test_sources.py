@@ -108,3 +108,61 @@ def test_etf_extract():
     e = fundamentals.extract_etf(res)
     assert e["holdings"] == [["AAPL", 8.0]] and e["sectors"] == {"technology": 33.0}
     assert e["cat"] == "Large Blend" and abs(e["er"] - 0.03) < 1e-9
+
+
+def test_dividend_and_ipo_parsing():
+    rows = [{"symbol": "QQQM", "dividend_Ex_Date": "9/21/2026", "payment_Date": "9/25/2026", "dividend_Rate": 0.31266,
+             "indicated_Annual_Dividend": 1.25}, {"symbol": "", "dividend_Ex_Date": "1/1/2026"}]
+    out = calendars.parse_dividend_day(rows)
+    assert out == [{"s": "QQQM", "ex": "2026-09-21", "pay": "2026-09-25", "amt": 0.31266, "annual": 1.25}]
+    store = {"days": {"2026-09-21": out}}
+    assert calendars.dividends_by_symbol(store) == {"QQQM": [["2026-09-21", 0.31266, "2026-09-25"]]}
+    j = {"data": {"priced": {"rows": [{"proposedTickerSymbol": "ABCD", "companyName": "Abc Corp", "proposedExchange": "NASDAQ",
+                                       "proposedSharePrice": "10.00", "sharesOffered": "8,000,000", "pricedDate": "12/04/2026",
+                                       "dollarValueOfSharesOffered": "$80,000,000"}]},
+                  "upcoming": {"upcomingTable": {"rows": [{"proposedTickerSymbol": "XYZ", "companyName": "Xyz", "expectedPriceDate": "12/20/2026"}]}}}}
+    ipos = calendars.parse_ipos(j)
+    assert [(x["s"], x["date"], x["status"]) for x in ipos] == [("ABCD", "2026-12-04", "priced"), ("XYZ", "2026-12-20", "upcoming")]
+    assert ipos[0]["value"] == 80000000
+
+
+def test_earnings_results_move_rule():
+    dates = ["2026-11-17", "2026-11-18", "2026-11-19"]
+    series = {"NVDA": {"2026-11-17": 100.0, "2026-11-18": 102.0, "2026-11-19": 96.9}}
+    store = {"days": {"2026-11-18": [{"s": "NVDA", "time": "amc", "eps": 1.1, "est": 1.0}]}}
+    (row,) = calendars.earnings_results(store, series, dates, "2026-12-01")
+    assert row[0] == "NVDA" and row[5] == 10.0 and row[6] == -5.0  # after-close report: next day's move
+
+
+def test_economy_transforms():
+    from pw import macro
+    pts = [["2025-01-01", 100.0], ["2025-02-01", 101.0], ["2026-01-01", 103.0]]
+    assert macro.transform(pts, "yoy") == [["2026-01-01", 3.0]]
+    assert macro.transform(pts, "diff") == [["2025-02-01", 1.0], ["2026-01-01", 2.0]]
+    assert macro.transform([["2026-01-03", 193000.0]], "level_k") == [["2026-01-03", 193.0]]
+
+
+def test_snapshots_and_change_logs(tmp_path):
+    from pw import history
+    rows = [{"t": "AAA", "type": "stock", "price": 1.5, "n": "Aaa"}, {"t": "ETF1", "type": "etf", "price": 2}]
+    history.write_snapshot(tmp_path, "2026-12-15", rows)
+    first = (tmp_path / "2026-12-15.csv.gz").read_bytes()
+    history.write_snapshot(tmp_path, "2026-12-15", rows)  # a second run the same day gives the same file
+    assert (tmp_path / "2026-12-15.csv.gz").read_bytes() == first
+    prev = history.read_snapshot(tmp_path / "2026-12-15.csv.gz")
+    assert prev["AAA"]["price"] == "1.5" and history.previous_day(tmp_path, "2026-12-16") == "2026-12-15"
+    new, gone = history.listing_changes(prev, [{"t": "BBB", "type": "stock"}, {"t": "ETF2", "type": "etf"}], "2026-12-16")
+    assert [e["s"] for e in new] == ["BBB"] and [e["s"] for e in gone] == ["AAA"]  # ETFs are ignored
+    log = history.merge_log([], new + gone, "2026-12-16", replace_kinds=("new", "gone"))
+    log = history.merge_log(log, [], "2026-12-16", replace_kinds=("new", "gone"))  # a re-run that finds nothing
+    assert log == []
+    a = [{"d": "2026-12-16", "s": "AAA", "kind": "analyst"}]
+    assert len(history.merge_log(history.merge_log([], a, "2026-12-16"), a, "2026-12-16")) == 1
+
+
+def test_analyst_change_threshold():
+    old = {"t": "2026-12-01", "rec": 2.0, "target": 100.0}
+    assert fundamentals.analyst_change(old, {"rec": 2.02, "target": 100.5}, "X", "2026-12-08") is None
+    e = fundamentals.analyst_change(old, {"rec": 1.8, "target": 100.0, "recn": 20}, "X", "2026-12-08")
+    assert e["kind"] == "analyst" and e["rec1"] == 1.8 and e["since"] == "2026-12-01"
+    assert fundamentals.analyst_change({}, {"rec": 1.0}, "X", "2026-12-08") is None
