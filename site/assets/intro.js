@@ -1,17 +1,17 @@
-/* Home (index.html): a living engraving. Fine particles ride an invisible curl-noise current, gather into
-   MARKET MANAGER, hold it, let go, and gather again as a smaller lockup with the tagline.
-   Timeline (seconds; the brief's 10 s cut stretched 1.6x for a slower, softer pace): 0-1.9 field only, drifting
-   left to right; 1.9-6.4 the word assembles left to right; 6.4-9.6 hold, letters breathing; 9.6-12.2 dissolve,
-   the current carrying particles up and out to the right; 12.2-14.4 re-form at 70% size, 40px above the first
-   word; at 13.8 the tagline rises 12px and fades in; 14.4-16 hold the lockup. After that the same simulation carries on: the letters breathe and the field flows.
-   Rules: two tones (ink #0B0F17, ivory #EDE6D6), depth from alpha 0.12-0.55 with 'lighter' compositing; every
-   visual is computed from t by window.seek(t). The particles are integrated once, at a fixed 1/60 s step from a
-   warm-up at t = -2 s, in a worker into a Float32Array; seek reads and interpolates it. Past the timeline the
-   worker keeps integrating a few seconds ahead of playback into a ring buffer. Randomness comes only from a seeded PRNG. With ?render the requestAnimationFrame loop
-   does not start, so frames can be rendered one by one.
-   Interaction (live playback only): the pointer or a finger drags the current near it and parts the particles,
-   and sustained motion steers the background drift. It bends positions at draw time and never feeds the
-   simulation, so seek(t) stays exact. */
+/* Home (index.html): a living engraving. Fine particles ride an invisible curl-noise current and flow in to
+   engrave MARKET MANAGER; the tagline rises beneath it. Every particle belongs to the word: there is no
+   background field.
+   Timeline (seconds): the particles start just outside the frame and stream in from every side along the current
+   (mostly from the left), already entering at 0; the word assembles left to right by about 3; at 3.2 the tagline
+   rises 12px and fades in; by about 4.5 the lockup holds, and the letters keep breathing.
+   Rules: two tones (ink #0B0F17, ivory #EDE6D6), depth from alpha with 'lighter' compositing; every visual is
+   computed from t by window.seek(t). The particles are integrated once, at a fixed 1/60 s step from a warm-up
+   at t = -1 s, in a worker; seek reads and interpolates the stored positions. Past the timeline the worker keeps
+   integrating a few seconds ahead of playback into a ring buffer, so the letters stay alive. Randomness comes
+   only from a seeded PRNG. With ?render the requestAnimationFrame loop does not start, so frames can be
+   rendered one by one.
+   Interaction (live playback only): the pointer or a finger drags the particles near it and parts the letters,
+   which settle back. It bends positions at draw time and never feeds the simulation, so seek(t) stays exact. */
 (async () => {
   'use strict';
   const { el, fmt, isNum } = PW;
@@ -73,30 +73,24 @@
   lines.forEach((l, i) => o.fillText(l, (off.width - o.measureText(l).width) / 2, i * lh));
   const img = o.getImageData(0, 0, off.width, off.height).data, mask = [];
   for (let y = 0; y < off.height; y++) for (let x = 0; x < off.width; x++) if (img[(y * off.width + x) * 4 + 3] > 128) mask.push(x, y);
-  const cx = W / 2, cy = narrow ? H * 0.42 : H * 0.44;  // the first word sits a little above the middle, leaving room for the index
-  // a quarter of the particles never join the word: they keep the current alive behind it
-  const bg = new Uint8Array(N);
-  let M = 0;
-  for (let i = 0; i < N; i++) { bg[i] = rnd() < 0.25 ? 1 : 0; M += 1 - bg[i]; }
-  const t1 = new Float32Array(M * 2), t2 = new Float32Array(M * 2);
-  const lockY = cy - 40, S2 = 0.7;
-  for (let j = 0; j < M; j++) {
+  const cx = W / 2, cy = narrow ? H * 0.38 : H * 0.4;  // above the middle, leaving room for the tagline and the index
+  const tg = new Float32Array(N * 2);
+  for (let i = 0; i < N; i++) {
     const k = Math.floor(rnd() * (mask.length / 2)) * 2;
-    const lx = mask[k] - off.width / 2, ly = mask[k + 1] - off.height / 2;
-    t1[j * 2] = cx + lx + (rnd() - 0.5) * 4; t1[j * 2 + 1] = cy + ly + (rnd() - 0.5) * 4;  // ±2px jitter: feathered edges
-    t2[j * 2] = cx + lx * S2 + (rnd() - 0.5) * 4; t2[j * 2 + 1] = lockY + ly * S2 + (rnd() - 0.5) * 4;
+    tg[i * 2] = cx + mask[k] - off.width / 2 + (rnd() - 0.5) * 4;              // ±2px jitter: feathered edges
+    tg[i * 2 + 1] = cy + mask[k + 1] - off.height / 2 + (rnd() - 0.5) * 4;
   }
-  const lockBottom = lockY + (off.height / 2) * S2;
+  const wordBottom = cy + off.height / 2;
 
   // ---------- the simulation, integrated once in a worker ----------
-  const WARM = 2, T_END = 16.5, STEPS = Math.round((WARM + T_END) * 60) + 1;
-  const pos = new Int16Array(STEPS * N * 2);  // quarter-pixel fixed point
+  const WARM = 1.0, T_END = 5.5, STEPS = Math.round((WARM + T_END) * 60) + 1;
+  const pos = new Float32Array(STEPS * N * 2);
   let ready = -1;  // last step received
   const workerSrc = `
     const mulberry = ${mulberry.toString()};
     let go = null;
     onmessage = (e) => { if (e.data.upto) { if (go) go(e.data.upto); return; }
-      const { N, M, W, H, bg, t1, t2, STEPS, WARM, AHEAD } = e.data;
+      const { N, W, H, tg, STEPS, WARM, AHEAD } = e.data;
       const r = mulberry(20261216);
       // seeded 3D simplex noise (after Gustavson)
       const perm = new Uint8Array(512); { const p = Array.from({ length: 256 }, (_, i) => i); for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
@@ -118,10 +112,10 @@
         q = 0.6 - x3 * x3 - y3 * y3 - z3 * z3; if (q > 0) { q *= q; n += q * q * c(perm[ii + 1 + perm[jj + 1 + perm[kk + 1]]], x3, y3, z3); }
         return 32 * n;
       }
-      // the potential: scale 0.0016/px, time axis 0.06/s, a second octave at 2.1x frequency and 0.35 weight; its
+      // the potential: scale 0.0016/px, a slow time axis, a second octave at 2.1x frequency and 0.35 weight; its
       // curl, by finite differences with eps = 1px, is divergence-free, so the flow never clumps. The curl is
       // scaled (not normalised, which would break that) so its median magnitude is 1.
-      const SC = 0.0016, TS = 0.04;
+      const SC = 0.0016, TS = 0.05;
       const psi = (x, y, t) => simplex(x * SC, y * SC, t * TS) + 0.35 * simplex(x * SC * 2.1 + 31.7, y * SC * 2.1 - 17.3, t * TS * 2.1);
       const cv = [0, 0];
       const curlAt = (x, y, t) => { cv[0] = (psi(x, y + 1, t) - psi(x, y - 1, t)) * 0.5; cv[1] = -(psi(x + 1, y, t) - psi(x - 1, y, t)) * 0.5; };
@@ -131,71 +125,61 @@
       const K = 1 / (mags[mags.length >> 1] || 1);
       const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
       const clamp = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
-      const px = new Float32Array(N), py = new Float32Array(N), sp = new Float32Array(N), hold = new Float32Array(N), ang = new Float32Array(N), gust = new Float32Array(N);
-      const r1 = new Float32Array(N), r2 = new Float32Array(N), tA = new Int32Array(N), tB = new Int32Array(N);
-      // speed 1.8-2.6px per step; 15% curl kept during the hold, and a few strays (35% hold) wander the edges
-      for (let i = 0; i < N; i++) { px[i] = r() * W; py[i] = r() * H; sp[i] = 1.15 + r() * 0.5; hold[i] = r() < 0.05 ? 0.35 : 0.85; ang[i] = r() * 6.2832; gust[i] = 0.8 + r() * 0.5; }
-      // a particle that leaves the frame comes back in at a seeded point on the border where the current flows
-      // inward (wrapping to the opposite edge can trap particles where both edges flow outward, and they knot)
-      function enter(i, t, lx, ly) {
+      const px = new Float32Array(N), py = new Float32Array(N), sp = new Float32Array(N), hold = new Float32Array(N), rr = new Float32Array(N), tA = new Int32Array(N);
+      // 1.4-2px per step; 15% curl kept once settled so the letters breathe
+      // they start just outside the frame, most on the left where the current comes from
+      for (let i = 0; i < N; i++) {
+        const side = r(), u = r(), d = 6 + r() * 140;
+        if (side < 0.34) { px[i] = -d; py[i] = u * H; } else if (side < 0.52) { px[i] = W + d; py[i] = u * H; }
+        else if (side < 0.76) { px[i] = u * W; py[i] = -d; } else { px[i] = u * W; py[i] = H + d; }
+        sp[i] = 1.4 + r() * 0.6; hold[i] = 0.85;
+      }
+      // a particle that leaves the frame before it is called comes back in where the current flows inward
+      function enter(i, t) {
         for (let k = 0; k < 10; k++) {
           const side = Math.floor(r() * 4), u = r();
           const x = side === 0 ? -20 : side === 1 ? W + 20 : u * W, y = side === 2 ? -20 : side === 3 ? H + 20 : u * H;
           const nx = side === 0 ? 1 : side === 1 ? -1 : 0, ny = side === 2 ? 1 : side === 3 ? -1 : 0;
           curlAt(x, y, t);
-          if ((cv[0] * K + lx) * nx + (cv[1] * K + ly) * ny > 0.3 || k === 9) { px[i] = x; py[i] = y; return; }
+          if ((cv[0] * K + 0.4) * nx + cv[1] * K * ny > 0.3 || k === 9) { px[i] = x; py[i] = y; return; }
         }
       }
-      const word = [];
-      for (let i = 0; i < N; i++) if (!bg[i]) word.push(i);
       // targets sorted by x, paired with particles sorted by x, so the paths don't scissor
-      const order = (arr) => Array.from({ length: M }, (_, i) => i).sort((a, b) => arr[a * 2] - arr[b * 2]);
-      const o1 = order(t1), o2 = order(t2);
-      let paired1 = false, paired2 = false;
+      const order = Array.from({ length: N }, (_, i) => i).sort((a, b) => tg[a * 2] - tg[b * 2]);
+      const T0 = -0.9, STAG = 0.7, RISE = 2.6;
+      let paired = false;
       const CHUNK = 30;
       const buf = new Float32Array(CHUNK * N * 2);
       let from = 0, s = 0;
-      // integrate up to step 'upto', posting chunks; past the timeline the same current simply carries on
       go = (upto) => { for (; s <= upto; s++) {
         const t = s / 60 - WARM;
-        if (!paired1 && t >= 1.9) { paired1 = true; word.slice().sort((a, b) => px[a] - px[b]).forEach((pi, k) => { tA[pi] = o1[k]; r1[pi] = k / M; }); }
-        if (!paired2 && t >= 12.2) { paired2 = true; word.slice().sort((a, b) => px[a] - px[b]).forEach((pi, k) => { tB[pi] = o2[k]; r2[pi] = k / M; }); }
-        // the current leans left to right, and up and to the right while the word dissolves
-        const dis = t >= 9.6 && t < 12.6, lx = dis ? 0.75 : 0.4, ly = dis ? -0.65 : 0;
+        if (!paired && t >= T0) { paired = true; Array.from({ length: N }, (_, i) => i).sort((a, b) => px[a] - px[b]).forEach((pi, k) => { tA[pi] = order[k]; rr[pi] = k / N; }); }
         for (let i = 0; i < N; i++) {
           if (s > 0) {
             const x = px[i], y = py[i], v = sp[i];
             curlAt(x, y, t);
-            let vx = (cv[0] * K + lx) * v, vy = (cv[1] * K + ly) * v;
-            let w = 0, tx = 0, ty = 0, kp = 0.05, cap = 6.5;
-            if (!bg[i]) {
-              if (paired1 && t < 12.2) {
-                const rise = ease(clamp((t - (1.9 + 1.1 * r1[i])) / 3.8));
-                const fall = ease(clamp((t - (9.6 + 0.7 * r1[i])) / 1.85));
-                w = hold[i] * rise * (1 - fall); tx = t1[tA[i] * 2]; ty = t1[tA[i] * 2 + 1];
-                kp = 0.05 + 0.15 * Math.pow(rise * (1 - fall), 4);       // settled letters breathe by 1-2px
-                if (fall > 0 && fall < 1) { const sc = 3.4 * fall * (1 - fall) * v, gk = 1 + (gust[i] - 1) * 4 * fall * (1 - fall); vx = vx * gk + Math.cos(ang[i]) * sc; vy = vy * gk + Math.sin(ang[i]) * sc; }  // let go as a fan at mixed speeds, not a clump
-              } else if (paired2) {
-                const rise = ease(clamp((t - (12.2 + 0.55 * (1 - r2[i]))) / 1.45));  // the far right, carried furthest, starts first
-                w = hold[i] * rise; tx = t2[tB[i] * 2]; ty = t2[tB[i] * 2 + 1];
-                kp = 0.06 + 0.15 * Math.pow(rise, 4); cap = 11;
+            let vx = (cv[0] * K + 0.4) * v, vy = cv[1] * K * v;            // the current leans left to right
+            const m = Math.hypot(vx, vy), mx = 6 * v;
+            if (m > mx) { vx *= mx / m; vy *= mx / m; }
+            let w = 0, gx = 0, gy = 0;
+            if (paired) {
+              const rise = ease(clamp((t - (T0 + STAG * rr[i])) / RISE)), tx = tg[tA[i] * 2], ty = tg[tA[i] * 2 + 1];
+              w = hold[i] * rise;
+              const kp = 0.06 + 0.15 * Math.pow(rise, 4), cap = 10;      // a firmer hold once landed: letters breathe by 1-2px
+              gx = (tx - x) * kp; gy = (ty - y) * kp;
+              const gm = Math.hypot(gx, gy);
+              if (gm > cap) { gx *= cap / gm; gy *= cap / gm; }
+              // curved approach: the part of the current across the path bends it, fading as the particle lands
+              if (gm > 0) {
+                const gl = Math.hypot(gx, gy), ux = gx / gl, uy = gy / gl, cm = Math.hypot(cv[0], cv[1]) || 1, d0 = (cv[0] * ux + cv[1] * uy) / cm;
+                const bk = gl * 0.9 * Math.min(1, Math.hypot(tx - x, ty - y) / 260);
+                gx += (cv[0] / cm - d0 * ux) * bk; gy += (cv[1] / cm - d0 * uy) * bk;
               }
             }
-            const m = Math.hypot(vx, vy), mx = 6 * v;                   // a loose guard only: a tight cap would make the flow pile up
-            if (m > mx) { vx *= mx / m; vy *= mx / m; }
-            // step = mix(curl x speed, (target - p) x pull, w), the pull capped so approaches stay curved
-            let gx = (tx - x) * kp, gy = (ty - y) * kp;
-            const gm = Math.hypot(gx, gy);
-            if (gm > cap) { gx *= cap / gm; gy *= cap / gm; }
-            // curved approach: far from its place a particle is also carried along the current, straightening as it lands
-            if (w > 0 && gm > 0) {  // only the part of the current across the path, so it bends without holding the particle back
-              const ux = gx / Math.hypot(gx, gy), uy = gy / Math.hypot(gx, gy), cm = Math.hypot(cv[0], cv[1]) || 1, d0 = (cv[0] * ux + cv[1] * uy) / cm;
-              const bk = Math.hypot(gx, gy) * 0.9 * Math.min(1, Math.hypot(tx - x, ty - y) / 260);
-              gx += (cv[0] / cm - d0 * ux) * bk; gy += (cv[1] / cm - d0 * uy) * bk;
-            }
+            // step = mix(curl x speed, (target - p) x pull, w)
             px[i] = x + vx * (1 - w) + gx * w;
             py[i] = y + vy * (1 - w) + gy * w;
-            if (w < 0.02 && (px[i] < -30 || px[i] > W + 30 || py[i] < -30 || py[i] > H + 30)) enter(i, t, lx, ly);
+            if (!paired && (px[i] < -300 || px[i] > W + 300 || py[i] < -300 || py[i] > H + 300)) enter(i, t);
           }
           const b = ((s - from) * N + i) * 2; buf[b] = px[i]; buf[b + 1] = py[i];
         }
@@ -213,50 +197,46 @@
   const worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
   worker.onmessage = (e) => {
     const { from, n, out } = e.data;
-    if (from < STEPS) { const o0 = from * N * 2; for (let j = 0; j < out.length; j++) { const q = Math.round(out[j] * 4); pos[o0 + j] = q > 32767 ? 32767 : q < -32767 ? -32767 : q; } }
+    if (from < STEPS) pos.set(out, from * N * 2);
     else for (let k = 0; k < n; k++) ring.set(out.subarray(k * N * 2, (k + 1) * N * 2), ((from + k - STEPS) % RING) * N * 2);
     ready = from + n - 1;
   };
-  worker.postMessage({ N, M, W, H, bg, t1, t2, STEPS, WARM, AHEAD });
+  worker.postMessage({ N, W, H, tg, STEPS, WARM, AHEAD });
   const want = (step) => { if (step + AHEAD > asked) { asked = step + 2 * AHEAD; worker.postMessage({ upto: asked }); } };
 
-  // ---------- per-particle constants for drawing and the end card ----------
+  // ---------- depth: alpha 0.22-0.55 in four bands, drawn as a few batched paths ----------
   const alpha = new Float32Array(N);
-  for (let i = 0; i < N; i++) alpha[i] = bg[i] ? 0.12 + rnd() * 0.16 : 0.22 + rnd() * 0.33;  // the field recedes; the word carries the light
+  for (let i = 0; i < N; i++) alpha[i] = 0.22 + rnd() * 0.33;
   const BANDS = 4, groups = [[], [], [], []];
-  for (let i = 0; i < N; i++) groups[Math.min(3, Math.floor(((alpha[i] - 0.12) / 0.43) * 4))].push(i);
+  for (let i = 0; i < N; i++) groups[Math.min(3, Math.floor(((alpha[i] - 0.22) / 0.33) * 4))].push(i);
   const bands = groups.map((b) => Int32Array.from(b));
 
-  // a particle's position at time t, read from the integration (the timeline, then the ring) and interpolated
-  const WW = W + 60, HH = H + 60;
-  const wrap = (v, span) => ((((v + 30) % span) + span) % span) - 30;
+  // a particle's position, read from the integration (the timeline, then the ring) and interpolated; the 16
+  // trail samples of a frame share their steps, so where each sample reads from is worked out once per frame
   const P = [0, 0];
-  // the 16 trail samples of a frame share their steps, so where each sample reads from is worked out once per frame
-  const KS = 16, fA = new Array(KS), fO = new Int32Array(KS), fS = new Float32Array(KS), gA = new Array(KS), gO = new Int32Array(KS), gS = new Float32Array(KS), fR = new Float32Array(KS);
-  const place = (f, k, A, O, S) => { if (f < STEPS) { A[k] = pos; O[k] = f * N * 2; S[k] = 0.25; } else { A[k] = ring; O[k] = ((f - STEPS) % RING) * N * 2; S[k] = 1; } };
+  const KS = 16, fA = new Array(KS), fO = new Int32Array(KS), gA = new Array(KS), gO = new Int32Array(KS), fR = new Float32Array(KS);
+  const place = (f, k, Ar, O) => { if (f < STEPS) { Ar[k] = pos; O[k] = f * N * 2; } else { Ar[k] = ring; O[k] = ((f - STEPS) % RING) * N * 2; } };
   function frameAt(t) {
     for (let k = 0; k < KS; k++) {
       const s = Math.max(0, Math.min(ready, (t - k / 60 + WARM) * 60)), f = Math.floor(s);
       fR[k] = f < ready ? s - f : 0;
-      place(f, k, fA, fO, fS); place(f < ready ? f + 1 : f, k, gA, gO, gS);
+      place(f, k, fA, fO); place(f < ready ? f + 1 : f, k, gA, gO);
     }
   }
   function at(i, k) {
-    const j = i * 2, A = fA[k], a = fO[k] + j, sa = fS[k];
-    let x = A[a] * sa, y = A[a + 1] * sa;
+    const j = i * 2, Ar = fA[k], a = fO[k] + j;
+    let x = Ar[a], y = Ar[a + 1];
     const r = fR[k];
-    if (r > 0) { const B = gA[k], b = gO[k] + j, sb = gS[k]; x += (B[b] * sb - x) * r; y += (B[b + 1] * sb - y) * r; }
+    if (r > 0) { const B = gA[k], b = gO[k] + j; x += (B[b] - x) * r; y += (B[b + 1] - y) * r; }
     P[0] = x; P[1] = y;
     return P;
   }
 
-  // ---------- the pointer: it drags the current near it and steers the field ----------
-  const IA = { x: -1e4, y: -1e4, lt: 0, rvx: 0, rvy: 0, vx: 0, vy: 0, inf: 0, wx: 0, wy: 0, wvx: 0, wvy: 0 };
+  // ---------- the pointer: it drags the particles near it and parts the letters ----------
+  const IA = { x: -1e4, y: -1e4, lt: 0, rvx: 0, rvy: 0, vx: 0, vy: 0, inf: 0 };
   let live = false;                 // only live playback bends the frame; seek(t) alone is exact
-  const SIG2 = 2 * 120 * 120, R3 = 330;
-  function bend(i, k) {             // k: the sample's age in steps, so trails curve toward the motion
-    if (bg[i] && (IA.wx || IA.wy)) { P[0] = wrap(P[0] + IA.wx - IA.wvx * k / 60, WW); P[1] = wrap(P[1] + IA.wy - IA.wvy * k / 60, HH); }
-    if (IA.inf < 0.01) return;
+  const SIG2 = 2 * 110 * 110, R3 = 300;
+  function bend(k) {                // k: the sample's age in steps, so trails curve toward the motion
     const dx = P[0] - IA.x, dy = P[1] - IA.y;
     if (dx < -R3 || dx > R3 || dy < -R3 || dy > R3) return;
     const f = Math.exp(-(dx * dx + dy * dy) / SIG2) * IA.inf * (1 - k / 20), d = Math.sqrt(dx * dx + dy * dy) + 1;
@@ -275,19 +255,17 @@
     addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') leave(); });
     addEventListener('blur', leave);
   }
-  function feel(now, dt) {          // ease the pointer's influence in and out, and let the steering settle
+  function feel(now, dt) {          // ease the pointer's influence in and out
     const active = IA.lt && now - IA.lt < 1500;
     IA.rvx *= Math.exp(-dt * 7); IA.rvy *= Math.exp(-dt * 7);
     const k = 1 - Math.exp(-dt * 3);
     IA.vx += (IA.rvx - IA.vx) * k; IA.vy += (IA.rvy - IA.vy) * k;
     IA.inf += ((active ? 1 : 0) - IA.inf) * (1 - Math.exp(-dt * 1.4));
-    const kw = 1 - Math.exp(-dt * 0.7);
-    IA.wvx += (Math.max(-40, Math.min(40, IA.vx * 0.06)) - IA.wvx) * kw; IA.wvy += (Math.max(-40, Math.min(40, IA.vy * 0.06)) - IA.wvy) * kw;
-    IA.wx += IA.wvx * dt; IA.wy += IA.wvy * dt;
   }
 
   const easeOut = (x) => 1 - Math.pow(1 - x, 3), clamp01 = (x) => Math.max(0, Math.min(1, x));
   const FADE = [[0, 4, 1], [4, 8, 0.62], [8, 12, 0.34], [12, 15, 0.14]];  // the trail's 16 positions in four fade steps
+  const T_TAG = 3.2, T_INDEX = 3.6;
 
   // ---------- one function computes every visual from t ----------
   function seek(t) {
@@ -295,24 +273,24 @@
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = INK;
     ctx.fillRect(0, 0, W, H);
-    const bendOn = live && (IA.inf > 0.01 || IA.wx || IA.wy);
+    const bendOn = live && IA.inf > 0.01;
     if (ready >= 0) {
       frameAt(t);
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineWidth = 1;
       ctx.lineJoin = 'round';
       for (let band = 0; band < BANDS; band++) {
-        const a0 = 0.12 + (band + 0.5) * (0.43 / BANDS), ids = bands[band];
+        const a0 = 0.22 + (band + 0.5) * (0.33 / BANDS), ids = bands[band];
         for (const [from, to, f] of FADE) {
-          ctx.strokeStyle = `rgba(${IVORY}, ${(a0 * f).toFixed(3)})`;
+          ctx.strokeStyle = `rgba(${IVORY}, ${(a0 * f * 0.75).toFixed(3)})`;  // trails a touch lighter than heads, so streams don't blow out
           ctx.beginPath();
           for (const i of ids) {
-            at(i, from); if (bendOn) bend(i, from);
+            at(i, from); if (bendOn) bend(from);
             let x = P[0], y = P[1];
             ctx.moveTo(x, y);
             for (let k = from + 1; k <= to; k++) {
-              at(i, k); if (bendOn) bend(i, k);
-              if (Math.abs(P[0] - x) > 40 || Math.abs(P[1] - y) > 40) break;  // a wrap at the edge: no line across the frame
+              at(i, k); if (bendOn) bend(k);
+              if (Math.abs(P[0] - x) > 40 || Math.abs(P[1] - y) > 40) break;  // a re-entry at the edge: no line across the frame
               ctx.lineTo(P[0], P[1]); x = P[0]; y = P[1];
             }
           }
@@ -322,13 +300,13 @@
         const sz = band >= 2 ? 1.3 : 1.05, hs = sz / 2;
         ctx.fillStyle = `rgba(${IVORY}, ${a0.toFixed(3)})`;
         ctx.beginPath();
-        for (const i of ids) { at(i, 0); if (bendOn) bend(i, 0); ctx.rect(P[0] - hs, P[1] - hs, sz, sz); }
+        for (const i of ids) { at(i, 0); if (bendOn) bend(0); ctx.rect(P[0] - hs, P[1] - hs, sz, sz); }
         ctx.fill();
       }
       ctx.globalCompositeOperation = 'source-over';
     }
-    // the tagline rises 12px and fades in beneath the lockup at 13.8 s (900 ms, ease-out cubic), 60% opacity
-    const k = easeOut(clamp01((t - 13.8) / 0.9));
+    // the tagline rises 12px and fades in beneath the word (700 ms, ease-out cubic), 60% opacity
+    const k = easeOut(clamp01((t - T_TAG) / 0.7));
     if (k > 0) {
       const size = narrow ? Math.max(11, Math.min(15, W / 30)) : 20;
       ctx.font = `400 ${size}px "IBM Plex Mono"`;
@@ -336,13 +314,13 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillStyle = `rgba(${IVORY}, ${(0.6 * k).toFixed(3)})`;
-      const ty = lockBottom + (narrow ? 24 : 32) + 12 * (1 - k);
+      const ty = wordBottom + (narrow ? 26 : 36) + 12 * (1 - k);
       if (narrow) { ctx.fillText('A personal market terminal', W / 2, ty); ctx.fillText('the day as a story, a desk to dig in', W / 2, ty + size * 1.7); }
       else ctx.fillText(TAGLINE, W / 2, ty);
       ctx.letterSpacing = '0px';
     }
     // the index below appears with the lockup
-    const u = easeOut(clamp01((t - 14.4) / 1.0));
+    const u = easeOut(clamp01((t - T_INDEX) / 0.8));
     below.style.opacity = String(u);
     below.style.transform = `translate(-50%, ${(1 - u) * 10}px)`;
     below.style.pointerEvents = u > 0.5 ? 'auto' : 'none';
@@ -362,18 +340,17 @@
     live = true; seek(clock); live = false;
     requestAnimationFrame(loop);
   }
-  const quiet = () => { IA.lt = 0; IA.inf = 0; IA.wx = IA.wy = IA.wvx = IA.wvy = IA.vx = IA.vy = IA.rvx = IA.rvy = 0; };
+  const quiet = () => { IA.lt = 0; IA.inf = 0; IA.vx = IA.vy = IA.rvx = IA.rvy = 0; };
   window.seek = (t) => { clock = t; seek(t); };
   window.__seek = (t) => { playing = false; quiet(); clock = t; seek(t); };
   window.__play = () => { if (!playing) { playing = true; lastNow = 0; t0 = performance.now() - clock * 1000; requestAnimationFrame(loop); } };
   window.__ready = () => ready >= STEPS - 1;
-  if (RENDER) window.__dbg = { pos, N, STEPS, bg };
-  const skip = () => { if (playing && clock < 14.4) t0 = performance.now() - 14400; };  // a key or a tap jumps to the lockup
+  const skip = () => { if (playing && clock < T_INDEX) t0 = performance.now() - T_INDEX * 1000; };  // a key or a tap jumps to the lockup
   addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) skip(); });
   canvas.addEventListener('click', skip);
   seek(0);
-  if (reduce && !RENDER) {  // reduced motion: the end card, still
-    const wait = () => (ready >= STEPS - 1 ? seek(16) : requestAnimationFrame(wait));
+  if (reduce && !RENDER) {  // reduced motion: the finished lockup, still
+    const wait = () => (ready >= STEPS - 1 ? seek(4.8) : requestAnimationFrame(wait));
     requestAnimationFrame(wait);
   } else if (!RENDER) {
     const wait = (now) => { if (ready >= WARM * 60 + 10) { playing = true; t0 = now; lastNow = 0; requestAnimationFrame(loop); } else requestAnimationFrame(wait); };
