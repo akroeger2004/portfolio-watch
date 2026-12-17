@@ -1,212 +1,371 @@
-/* Home (index.html): a living engraving. A cloud of fine ivory particles drifts in a smooth curl-noise
-   current, gathers into the word MARKET MANAGER, holds it, then dissolves back into the flow and forms
-   again. Two colours only, ink #0B0F17 and ivory #EDE6D6, with depth from alpha and 'lighter'
-   compositing. Everything is drawn by one draw(t): the simulation runs at a fixed step from a seeded
-   start, so window.__seek(t) shows exactly the frame for time t (and pauses); window.__play() resumes. */
+/* Home (index.html): a living engraving. Fine particles ride an invisible curl-noise current, gather into
+   MARKET MANAGER, hold it, let go, and gather again as a smaller lockup with the tagline.
+   Timeline (seconds): 0-1.2 field only, drifting left to right; 1.2-4.0 the word assembles left to right;
+   4.0-6.0 hold, letters breathing; 6.0-7.6 dissolve, the current carrying particles up and out to the right;
+   7.6-9.0 re-form at 70% size, 40px above the first word; at 8.6 the tagline rises 12px and fades in;
+   9.0-10.0 hold the lockup. After that the same simulation carries on: the letters breathe and the field flows.
+   Rules: two tones (ink #0B0F17, ivory #EDE6D6), depth from alpha 0.12-0.55 with 'lighter' compositing; every
+   visual is computed from t by window.seek(t). The particles are integrated once, at a fixed 1/60 s step from a
+   warm-up at t = -2 s, in a worker into a Float32Array; seek reads and interpolates it. Past the timeline the
+   worker keeps integrating a few seconds ahead of playback into a ring buffer. Randomness comes only from a seeded PRNG. With ?render the requestAnimationFrame loop
+   does not start, so frames can be rendered one by one.
+   Interaction (live playback only): the pointer or a finger drags the current near it and parts the particles,
+   and sustained motion steers the background drift. It bends positions at draw time and never feeds the
+   simulation, so seek(t) stays exact. */
 (async () => {
   'use strict';
   const { el, fmt, isNum } = PW;
+  const RENDER = new URLSearchParams(location.search).has('render');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const body = document.body, root = document.getElementById('home');
-  const [M, st] = await Promise.all([PW.optional('market.json'), PW.optional('status.json')]);
-  await Promise.race([document.fonts.load('400 120px "Archivo Black"'), new Promise((r) => setTimeout(r, 1800))]);
+  const root = document.getElementById('home');
+  const WORD = 'MARKET MANAGER';
+  const TAGLINE = 'A personal market terminal — the day as a story, a desk to dig in';
+  const INK = '#0B0F17', IVORY = '237, 230, 214';
+  const [M0, st] = await Promise.all([PW.optional('market.json'), PW.optional('status.json')]);
+  await Promise.all([document.fonts.load('400 120px "Archivo Black"'), document.fonts.load('400 20px "IBM Plex Mono"')]).catch(() => null);
 
-  // ---------- the page around the canvas ----------
+  // ---------- the page around the stage ----------
   const canvas = el('canvas', { class: 'h-canvas', 'aria-hidden': 'true' });
-  const g = M ? Object.fromEntries((M.gauges || []).map((x) => [x.s, x])) : {};
+  const g = M0 ? Object.fromEntries((M0.gauges || []).map((x) => [x.s, x])) : {};
   const spx = g['^GSPC'];
-  const secs = M ? (M.sectors || []).filter((x) => isNum(x.chg)).sort((a, b) => a.chg - b.chg) : [];
+  const secs = M0 ? (M0.sectors || []).filter((x) => isNum(x.chg)).sort((a, b) => a.chg - b.chg) : [];
   const c0 = spx ? spx.chg : 0;
   const verb = c0 <= -1.5 ? 'Stocks tumbled' : c0 <= -0.6 ? 'Stocks slid' : c0 < -0.15 ? 'Stocks dipped' : c0 < 0.15 ? 'Stocks barely moved' : c0 < 0.6 ? 'Stocks edged up' : c0 < 1.5 ? 'Stocks rose' : 'Stocks rallied';
   const lead = secs.length ? (c0 < 0 ? secs[0] : secs[secs.length - 1]) : null;
-  const asof = (st && st.asof) || (M && M.asof);
+  const asof = (st && st.asof) || (M0 && M0.asof);
   const explore = el('div', { class: 'h-explore', hidden: true }, PW.EXPLORE.map(([grp, list]) => el('div', { class: 'ex-group' }, el('div', { class: 'ex-h', text: grp }),
     list.map(([h, label, about]) => el('a', { href: h }, el('strong', { text: label }), el('em', { text: about }))))));
-  const toggleExplore = () => { explore.hidden = !explore.hidden; if (!explore.hidden) explore.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' }); };
   const item = (n, name, title, live, href, onclick) => el(href ? 'a' : 'button', { class: 'h-item', href: href || null, type: href ? null : 'button', onclick },
     el('span', { class: 'k' }, el('b', { text: n }), ' ', name), el('span', { class: 't', text: title }), el('span', { class: 'v', text: live }), el('span', { class: 'go', 'aria-hidden': 'true', text: '→' }));
   const A = PW.AUTHOR;
+  const below = el('div', { class: 'h-below' },
+    el('nav', { class: 'h-index', 'aria-label': 'Start here' },
+      item('01', 'Brief', 'The day, in two minutes', spx ? `${verb}${lead ? `; ${lead.name.toLowerCase()} led` : ''} · ${fmt.signedPct(spx.chg)}` : 'Eleven short chapters', 'brief.html'),
+      item('02', 'Desk', 'A terminal for digging in', '24 panels · NVDA EARN · AAPL VS MSFT', 'desk.html'),
+      item('03', 'Explore', 'Every chart and table', 'Market · Map · Screener · Calendar · Portfolio', null, () => { explore.hidden = !explore.hidden; })),
+    explore,
+    el('footer', { class: 'h-foot' }, asof ? `Data as of the ${fmt.date(asof)} ${st && st.intraday ? 'midday refresh' : 'close'} · ` : '', 'Built by ',
+      el('a', { href: A.linkedin || A.github, target: '_blank', rel: 'noopener noreferrer', text: A.name }), ' · ', el('a', { href: A.github, target: '_blank', rel: 'noopener noreferrer', text: 'GitHub' }),
+      ' · ', el('a', { href: 'about.html', text: 'How it works' })));
   root.append(canvas,
     el('header', { class: 'h-top' }, el('a', { class: 'h-brand', href: 'index.html', text: 'MARKET MANAGER' }),
       el('nav', { 'aria-label': 'Main' }, el('a', { href: 'brief.html', text: 'Brief' }), el('a', { href: 'desk.html', text: 'Desk' }),
         el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); PW.exploreMenu(e.currentTarget); }, text: 'Explore ▾' }))),
-    el('h1', { class: 'sr-only', text: 'Market Manager' }),
-    el('p', { class: 'h-tagline', text: 'a personal market terminal · the day as a story, a desk to dig in' }),
-    el('div', { class: 'h-below' },
-      el('nav', { class: 'h-index', 'aria-label': 'Start here' },
-        item('01', 'Brief', 'The day, in two minutes', spx ? `${verb}${lead ? `; ${lead.name.toLowerCase()} led` : ''} · ${fmt.signedPct(spx.chg)}` : 'Eleven short chapters', 'brief.html'),
-        item('02', 'Desk', 'A terminal for digging in', '24 panels · NVDA EARN · AAPL VS MSFT', 'desk.html'),
-        item('03', 'Explore', 'Every chart and table', 'Market · Map · Screener · Calendar · Portfolio', null, toggleExplore)),
-      explore,
-      el('footer', { class: 'h-foot' }, asof ? `Data as of the ${fmt.date(asof)} ${st && st.intraday ? 'midday refresh' : 'close'} · ` : '', 'Built by ',
-        el('a', { href: A.linkedin || A.github, target: '_blank', rel: 'noopener noreferrer', text: A.name }), ' · ', el('a', { href: A.github, target: '_blank', rel: 'noopener noreferrer', text: 'GitHub' }),
-        ' · ', el('a', { href: 'about.html', text: 'How it works' }))));
+    el('h1', { class: 'sr-only', text: 'Market Manager' }), el('p', { class: 'sr-only', text: TAGLINE }), below);
 
-  // ---------- seeded randomness and curl noise ----------
-  const mulberry = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const perm = new Uint8Array(512);
-  { const r = mulberry(7), p = Array.from({ length: 256 }, (_, i) => i); for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
-  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10), lerp = (a, b, t) => a + (b - a) * t;
-  const grad = (h, x, y, z) => { const u = (h & 15) < 8 ? x : y, v = (h & 15) < 4 ? y : (h & 15) === 12 || (h & 15) === 14 ? x : z; return ((h & 1) ? -u : u) + ((h & 2) ? -v : v); };
-  function noise(x, y, z) {  // improved Perlin noise, -1..1
-    const X = Math.floor(x) & 255, Y = Math.floor(y) & 255, Z = Math.floor(z) & 255;
-    x -= Math.floor(x); y -= Math.floor(y); z -= Math.floor(z);
-    const u = fade(x), v = fade(y), w = fade(z);
-    const A = perm[X] + Y, AA = perm[A] + Z, AB = perm[A + 1] + Z, B = perm[X + 1] + Y, BA = perm[B] + Z, BB = perm[B + 1] + Z;
-    return lerp(lerp(lerp(grad(perm[AA], x, y, z), grad(perm[BA], x - 1, y, z), u), lerp(grad(perm[AB], x, y - 1, z), grad(perm[BB], x - 1, y - 1, z), u), v),
-      lerp(lerp(grad(perm[AA + 1], x, y, z - 1), grad(perm[BA + 1], x - 1, y, z - 1), u), lerp(grad(perm[AB + 1], x, y - 1, z - 1), grad(perm[BB + 1], x - 1, y - 1, z - 1), u), v), w);
-  }
-  // the curl of a noise potential is divergence-free, so the current swirls without ever clumping
-  const SCALE = 0.0013, EPS = 0.6, TSPEED = 0.028, FLOW = 26;  // FLOW: px per second per unit of noise slope
-  function curl(x, y, t, out) {
-    const z = t * TSPEED, sx = x * SCALE, sy = y * SCALE, e = EPS * SCALE;
-    const dpdy = (noise(sx, sy + e, z) - noise(sx, sy - e, z)) / (2 * e), dpdx = (noise(sx + e, sy, z) - noise(sx - e, sy, z)) / (2 * e);
-    out[0] = dpdy * FLOW; out[1] = -dpdx * FLOW;
-  }
-
-  // ---------- the word, rendered off-screen so the particles follow the real glyphs ----------
+  // ---------- stage geometry and the glyph targets ----------
   const ctx = canvas.getContext('2d');
-  let W = 0, H = 0, dpr = 1, targets = new Float32Array(0), wordBox = { x0: 0, y0: 0, w: 0, h: 0 };
-  function measureWord() {
-    W = innerWidth; H = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
-    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-    const two = W < 760, lines = two ? ['MARKET', 'MANAGER'] : ['MARKET MANAGER'];
-    const off = document.createElement('canvas'), o = off.getContext('2d');
-    const boxW = Math.min(W * (two ? 0.88 : 0.82), 1300);
-    o.font = '400 100px "Archivo Black"';
-    const wide = Math.max(...lines.map((l) => o.measureText(l).width));
-    const fs = Math.min((100 * boxW) / wide, H * (two ? 0.15 : 0.22)), lh = fs * 1.02;
-    off.width = Math.ceil(boxW + 8); off.height = Math.ceil(lh * lines.length + fs * 0.12);
-    o.font = `400 ${fs}px "Archivo Black"`; o.textBaseline = 'top'; o.fillStyle = '#fff';
-    lines.forEach((l, i) => o.fillText(l, (off.width - o.measureText(l).width) / 2, i * lh));
-    const img = o.getImageData(0, 0, off.width, off.height).data, pts = [], step = Math.max(2, Math.round(fs / 42));
-    for (let y = 0; y < off.height; y += step) for (let x = 0; x < off.width; x += step) if (img[(y * off.width + x) * 4 + 3] > 128) pts.push(x, y);
-    wordBox = { x0: (W - off.width) / 2, y0: Math.max(80, H * (two ? 0.32 : 0.38) - off.height / 2), w: off.width, h: off.height };
-    targets = new Float32Array(pts.length);
-    for (let i = 0; i < pts.length; i += 2) { targets[i] = wordBox.x0 + pts[i]; targets[i + 1] = wordBox.y0 + pts[i + 1]; }
-    document.documentElement.style.setProperty('--word-bottom', wordBox.y0 + wordBox.h + 'px');
+  const W = innerWidth, H = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  const narrow = W < 760;
+  const N = narrow ? 3200 : 6000;
+  const mulberry = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const rnd = mulberry(1216);
+  // the word spans 62% of the frame (two lines on a phone), rendered off-screen in Archivo Black
+  const lines = narrow ? ['MARKET', 'MANAGER'] : [WORD];
+  const off = document.createElement('canvas'), o = off.getContext('2d');
+  o.font = '400 100px "Archivo Black"';
+  const spanW = W * (narrow ? 0.84 : 0.62);
+  const fs = (100 * spanW) / Math.max(...lines.map((l) => o.measureText(l).width)), lh = fs * 1.0;
+  off.width = Math.ceil(spanW + 8); off.height = Math.ceil(lh * lines.length + fs * 0.08);
+  o.font = `400 ${fs}px "Archivo Black"`; o.textBaseline = 'top'; o.fillStyle = '#fff';
+  lines.forEach((l, i) => o.fillText(l, (off.width - o.measureText(l).width) / 2, i * lh));
+  const img = o.getImageData(0, 0, off.width, off.height).data, mask = [];
+  for (let y = 0; y < off.height; y++) for (let x = 0; x < off.width; x++) if (img[(y * off.width + x) * 4 + 3] > 128) mask.push(x, y);
+  const cx = W / 2, cy = narrow ? H * 0.42 : H * 0.44;  // the first word sits a little above the middle, leaving room for the index
+  // a quarter of the particles never join the word: they keep the current alive behind it
+  const bg = new Uint8Array(N);
+  let M = 0;
+  for (let i = 0; i < N; i++) { bg[i] = rnd() < 0.25 ? 1 : 0; M += 1 - bg[i]; }
+  const t1 = new Float32Array(M * 2), t2 = new Float32Array(M * 2);
+  const lockY = cy - 40, S2 = 0.7;
+  for (let j = 0; j < M; j++) {
+    const k = Math.floor(rnd() * (mask.length / 2)) * 2;
+    const lx = mask[k] - off.width / 2, ly = mask[k + 1] - off.height / 2;
+    t1[j * 2] = cx + lx + (rnd() - 0.5) * 4; t1[j * 2 + 1] = cy + ly + (rnd() - 0.5) * 4;  // ±2px jitter: feathered edges
+    t2[j * 2] = cx + lx * S2 + (rnd() - 0.5) * 4; t2[j * 2 + 1] = lockY + ly * S2 + (rnd() - 0.5) * 4;
   }
+  const lockBottom = lockY + (off.height / 2) * S2;
 
-  // ---------- the particles ----------
-  const TRAIL = 16, STEP = 1 / 60, LOOP = 18;  // seconds per cycle: flow, gather, hold, dissolve
-  let bandIdx = [], N = 0, px, py, vxs, vys, tx, ty, alpha, delay, onWord, hist, head = 0, simStep = -1;
-  function reset() {
-    measureWord();
-    const r = mulberry(20261216);
-    N = Math.round(Math.max(2400, Math.min(6000, (W * H) / 210)));
-    px = new Float32Array(N); py = new Float32Array(N); vxs = new Float32Array(N); vys = new Float32Array(N); tx = new Float32Array(N); ty = new Float32Array(N);
-    alpha = new Float32Array(N); delay = new Float32Array(N); onWord = new Uint8Array(N); hist = new Float32Array(N * TRAIL * 2);
-    const nT = targets.length / 2;
-    for (let i = 0; i < N; i++) {
-      px[i] = r() * W; py[i] = r() * H;
-      onWord[i] = r() < 0.68 ? 1 : 0;  // a little over half form the word; the rest keep drifting in the current behind it
-      const k = Math.floor(r() * nT) * 2;
-      tx[i] = targets[k] + (r() - 0.5) * 1.4; ty[i] = targets[k + 1] + (r() - 0.5) * 1.4;
-      alpha[i] = onWord[i] ? 0.4 + r() * 0.15 : 0.12 + r() * 0.16;  // depth: 0.12 to 0.55
-      delay[i] = ((tx[i] - wordBox.x0) / Math.max(1, wordBox.w)) * 0.7 + (noise(tx[i] * 0.004, ty[i] * 0.004, 3.7) + 1) * 0.3;  // a soft sweep, neighbours arriving together
-      for (let h = 0; h < TRAIL; h++) { hist[(i * TRAIL + h) * 2] = px[i]; hist[(i * TRAIL + h) * 2 + 1] = py[i]; }
-    }
-    // depth bands by each particle's alpha, so the faint background and the brighter word draw in their own strokes
-    const groups = [[], [], [], []];
-    for (let i = 0; i < N; i++) groups[Math.min(3, Math.floor(((alpha[i] - 0.12) / 0.43) * 4))].push(i);
-    bandIdx = groups.map((g) => Int32Array.from(g));
-    head = 0; simStep = 0;
-  }
-  const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  // how strongly a particle is held to its place in the word at cycle time c (seconds)
-  const hold = (c, d) => smooth(1.6 + d, 5.0 + d, c) * (1 - smooth(13.4 + d * 0.5, 16.2 + d * 0.5, c));  // gather from 1.6 s, settled by about 9, held to 13.4, dissolve, then flow
-  const v = [0, 0];
-  function step() {
-    const t = simStep * STEP, c = (t + 1.2) % LOOP;  // start just before the gathering, so the word forms soon after the page opens
-    head = (head + 1) % TRAIL;
-    for (let i = 0; i < N; i++) {
-      curl(px[i], py[i], t, v);
-      let vx = v[0], vy = v[1], hw = 0;
-      if (onWord[i]) {
-        const w = hold(c, delay[i]);
-        hw = w;
-        if (w > 0) {
-          // the word floats: a slow, broad drift moves neighbouring particles together, so it sways without coming apart
-          const fx = noise(tx[i] * 0.0011, ty[i] * 0.0011, t * 0.11) * 10, fy = noise(tx[i] * 0.0011 + 40, ty[i] * 0.0011 + 40, t * 0.11) * 7;
-          const dx = tx[i] + fx - px[i], dy = ty[i] + fy - py[i], d = Math.hypot(dx, dy) || 1;
-          const sp = Math.min(160, d * 2.4);   // brisk when far, slowing to a stop as they arrive
-          const jit = 1 - 0.985 * w * w;        // the current carries them until they settle; once held, it barely touches them
-          vx = vx * jit + (dx / d) * sp * w; vy = vy * jit + (dy / d) * sp * w;
+  // ---------- the simulation, integrated once in a worker ----------
+  const WARM = 2, T_END = 10.5, STEPS = Math.round((WARM + T_END) * 60) + 1;
+  const pos = new Float32Array(STEPS * N * 2);
+  let ready = -1;  // last step received
+  const workerSrc = `
+    const mulberry = ${mulberry.toString()};
+    let go = null;
+    onmessage = (e) => { if (e.data.upto) { if (go) go(e.data.upto); return; }
+      const { N, M, W, H, bg, t1, t2, STEPS, WARM, AHEAD } = e.data;
+      const r = mulberry(20261216);
+      // seeded 3D simplex noise (after Gustavson)
+      const perm = new Uint8Array(512); { const p = Array.from({ length: 256 }, (_, i) => i); for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
+      const G = [1,1,0,-1,1,0,1,-1,0,-1,-1,0,1,0,1,-1,0,1,1,0,-1,-1,0,-1,0,1,1,0,-1,1,0,1,-1,0,-1,-1];
+      const F3 = 1 / 3, G3 = 1 / 6;
+      function simplex(x, y, z) {
+        const s = (x + y + z) * F3, i = Math.floor(x + s), j = Math.floor(y + s), k = Math.floor(z + s), t = (i + j + k) * G3;
+        const x0 = x - (i - t), y0 = y - (j - t), z0 = z - (k - t);
+        let i1, j1, k1, i2, j2, k2;
+        if (x0 >= y0) { if (y0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 1; k2 = 0; } else if (x0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 0; k2 = 1; } else { i1 = 0; j1 = 0; k1 = 1; i2 = 1; j2 = 0; k2 = 1; } }
+        else { if (y0 < z0) { i1 = 0; j1 = 0; k1 = 1; i2 = 0; j2 = 1; k2 = 1; } else if (x0 < z0) { i1 = 0; j1 = 1; k1 = 0; i2 = 0; j2 = 1; k2 = 1; } else { i1 = 0; j1 = 1; k1 = 0; i2 = 1; j2 = 1; k2 = 0; } }
+        const x1 = x0 - i1 + G3, y1 = y0 - j1 + G3, z1 = z0 - k1 + G3, x2 = x0 - i2 + 2 * G3, y2 = y0 - j2 + 2 * G3, z2 = z0 - k2 + 2 * G3, x3 = x0 - 0.5, y3 = y0 - 0.5, z3 = z0 - 0.5;
+        const ii = i & 255, jj = j & 255, kk = k & 255;
+        const c = (gi, a, b, d) => { gi = (gi % 12) * 3; return G[gi] * a + G[gi + 1] * b + G[gi + 2] * d; };
+        let n = 0, q;
+        q = 0.6 - x0 * x0 - y0 * y0 - z0 * z0; if (q > 0) { q *= q; n += q * q * c(perm[ii + perm[jj + perm[kk]]], x0, y0, z0); }
+        q = 0.6 - x1 * x1 - y1 * y1 - z1 * z1; if (q > 0) { q *= q; n += q * q * c(perm[ii + i1 + perm[jj + j1 + perm[kk + k1]]], x1, y1, z1); }
+        q = 0.6 - x2 * x2 - y2 * y2 - z2 * z2; if (q > 0) { q *= q; n += q * q * c(perm[ii + i2 + perm[jj + j2 + perm[kk + k2]]], x2, y2, z2); }
+        q = 0.6 - x3 * x3 - y3 * y3 - z3 * z3; if (q > 0) { q *= q; n += q * q * c(perm[ii + 1 + perm[jj + 1 + perm[kk + 1]]], x3, y3, z3); }
+        return 32 * n;
+      }
+      // the potential: scale 0.0016/px, time axis 0.06/s, a second octave at 2.1x frequency and 0.35 weight; its
+      // curl, by finite differences with eps = 1px, is divergence-free, so the flow never clumps. The curl is
+      // scaled (not normalised, which would break that) so its median magnitude is 1.
+      const SC = 0.0016, TS = 0.06;
+      const psi = (x, y, t) => simplex(x * SC, y * SC, t * TS) + 0.35 * simplex(x * SC * 2.1 + 31.7, y * SC * 2.1 - 17.3, t * TS * 2.1);
+      const cv = [0, 0];
+      const curlAt = (x, y, t) => { cv[0] = (psi(x, y + 1, t) - psi(x, y - 1, t)) * 0.5; cv[1] = -(psi(x + 1, y, t) - psi(x - 1, y, t)) * 0.5; };
+      const mags = [];
+      for (let gx = 0; gx < 48; gx++) for (let gy = 0; gy < 27; gy++) { curlAt((gx + 0.5) * W / 48, (gy + 0.5) * H / 27, 0); mags.push(Math.hypot(cv[0], cv[1])); }
+      mags.sort((a, b) => a - b);
+      const K = 1 / (mags[mags.length >> 1] || 1);
+      const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+      const clamp = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+      const px = new Float32Array(N), py = new Float32Array(N), sp = new Float32Array(N), hold = new Float32Array(N), ang = new Float32Array(N), gust = new Float32Array(N);
+      const r1 = new Float32Array(N), r2 = new Float32Array(N), tA = new Int32Array(N), tB = new Int32Array(N);
+      // speed 1.8-2.6px per step; 15% curl kept during the hold, and a few strays (35% hold) wander the edges
+      for (let i = 0; i < N; i++) { px[i] = r() * W; py[i] = r() * H; sp[i] = 1.8 + r() * 0.8; hold[i] = r() < 0.05 ? 0.35 : 0.85; ang[i] = r() * 6.2832; gust[i] = 0.6 + r() * 1.0; }
+      // a particle that leaves the frame comes back in at a seeded point on the border where the current flows
+      // inward (wrapping to the opposite edge can trap particles where both edges flow outward, and they knot)
+      function enter(i, t, lx, ly) {
+        for (let k = 0; k < 10; k++) {
+          const side = Math.floor(r() * 4), u = r();
+          const x = side === 0 ? -20 : side === 1 ? W + 20 : u * W, y = side === 2 ? -20 : side === 3 ? H + 20 : u * H;
+          const nx = side === 0 ? 1 : side === 1 ? -1 : 0, ny = side === 2 ? 1 : side === 3 ? -1 : 0;
+          curlAt(x, y, t);
+          if ((cv[0] * K + lx) * nx + (cv[1] * K + ly) * ny > 0.3 || k === 9) { px[i] = x; py[i] = y; return; }
         }
       }
-      // momentum: each particle turns gradually toward where the field and the word want it, so paths curve instead of darting
-      const k = onWord[i] ? 0.04 + 0.4 * hw * hw : 0.04;  // loose in the current, firm once held
-      vxs[i] += (vx - vxs[i]) * k; vys[i] += (vy - vys[i]) * k;
-      px[i] += vxs[i] * STEP; py[i] += vys[i] * STEP;
-      let wrapped = false;
-      if (px[i] < -20) { px[i] += W + 40; wrapped = true; } else if (px[i] > W + 20) { px[i] -= W + 40; wrapped = true; }
-      if (py[i] < -20) { py[i] += H + 40; wrapped = true; } else if (py[i] > H + 20) { py[i] -= H + 40; wrapped = true; }
-      const b = i * TRAIL * 2;
-      if (wrapped) for (let h = 0; h < TRAIL; h++) { hist[b + h * 2] = px[i]; hist[b + h * 2 + 1] = py[i]; }
-      hist[b + head * 2] = px[i]; hist[b + head * 2 + 1] = py[i];
-    }
-    simStep++;
+      const word = [];
+      for (let i = 0; i < N; i++) if (!bg[i]) word.push(i);
+      // targets sorted by x, paired with particles sorted by x, so the paths don't scissor
+      const order = (arr) => Array.from({ length: M }, (_, i) => i).sort((a, b) => arr[a * 2] - arr[b * 2]);
+      const o1 = order(t1), o2 = order(t2);
+      let paired1 = false, paired2 = false;
+      const CHUNK = 30;
+      const buf = new Float32Array(CHUNK * N * 2);
+      let from = 0, s = 0;
+      // integrate up to step 'upto', posting chunks; past the timeline the same current simply carries on
+      go = (upto) => { for (; s <= upto; s++) {
+        const t = s / 60 - WARM;
+        if (!paired1 && t >= 1.2) { paired1 = true; word.slice().sort((a, b) => px[a] - px[b]).forEach((pi, k) => { tA[pi] = o1[k]; r1[pi] = k / M; }); }
+        if (!paired2 && t >= 7.6) { paired2 = true; word.slice().sort((a, b) => px[a] - px[b]).forEach((pi, k) => { tB[pi] = o2[k]; r2[pi] = k / M; }); }
+        // the current leans left to right, and up and to the right while the word dissolves
+        const dis = t >= 6.0 && t < 7.9, lx = dis ? 0.5 : 0.45, ly = dis ? -0.55 : 0;
+        for (let i = 0; i < N; i++) {
+          if (s > 0) {
+            const x = px[i], y = py[i], v = sp[i];
+            curlAt(x, y, t);
+            let vx = (cv[0] * K + lx) * v, vy = (cv[1] * K + ly) * v;
+            let w = 0, tx = 0, ty = 0, kp = 0.075, cap = 10;
+            if (!bg[i]) {
+              if (paired1 && t < 7.6) {
+                const rise = ease(clamp((t - (1.2 + 0.7 * r1[i])) / 2.4));
+                const fall = ease(clamp((t - (6.0 + 0.45 * r1[i])) / 1.15));
+                w = hold[i] * rise * (1 - fall); tx = t1[tA[i] * 2]; ty = t1[tA[i] * 2 + 1];
+                kp = 0.075 + 0.15 * Math.pow(rise * (1 - fall), 4);       // settled letters breathe by 1-2px
+                if (fall > 0 && fall < 1) { const sc = 5 * fall * (1 - fall) * v, gk = 1 + (gust[i] - 1) * 4 * fall * (1 - fall); vx = vx * gk + Math.cos(ang[i]) * sc; vy = vy * gk + Math.sin(ang[i]) * sc; }  // let go as a fan at mixed speeds, not a clump
+              } else if (paired2) {
+                const rise = ease(clamp((t - (7.6 + 0.35 * r2[i])) / 0.9));
+                w = hold[i] * rise; tx = t2[tB[i] * 2]; ty = t2[tB[i] * 2 + 1];
+                kp = 0.075 + 0.15 * Math.pow(rise, 4); cap = 13;
+              }
+            }
+            const m = Math.hypot(vx, vy), mx = 6 * v;                   // a loose guard only: a tight cap would make the flow pile up
+            if (m > mx) { vx *= mx / m; vy *= mx / m; }
+            // step = mix(curl x speed, (target - p) x 0.075, w), the pull capped so approaches stay curved
+            let gx = (tx - x) * kp, gy = (ty - y) * kp;
+            const gm = Math.hypot(gx, gy);
+            if (gm > cap) { gx *= cap / gm; gy *= cap / gm; }
+            // curved approach: far from its place a particle is also carried along the current, straightening as it lands
+            if (w > 0 && gm > 0) {  // only the part of the current across the path, so it bends without holding the particle back
+              const ux = gx / Math.hypot(gx, gy), uy = gy / Math.hypot(gx, gy), cm = Math.hypot(cv[0], cv[1]) || 1, d0 = (cv[0] * ux + cv[1] * uy) / cm;
+              const bk = Math.hypot(gx, gy) * 0.9 * Math.min(1, Math.hypot(tx - x, ty - y) / 260);
+              gx += (cv[0] / cm - d0 * ux) * bk; gy += (cv[1] / cm - d0 * uy) * bk;
+            }
+            px[i] = x + vx * (1 - w) + gx * w;
+            py[i] = y + vy * (1 - w) + gy * w;
+            if (w < 0.02 && (px[i] < -30 || px[i] > W + 30 || py[i] < -30 || py[i] > H + 30)) enter(i, t, lx, ly);
+          }
+          const b = ((s - from) * N + i) * 2; buf[b] = px[i]; buf[b + 1] = py[i];
+        }
+        if (s - from === CHUNK - 1 || s === STEPS - 1 || s === upto) {
+          const n = s - from + 1, out = buf.slice(0, n * N * 2);
+          postMessage({ from, n, out }, [out.buffer]);
+          from = s + 1;
+        }
+      } };
+      go(STEPS - 1 + AHEAD);
+    };`;
+  // past the timeline, positions go into a ring buffer a few seconds deep; the worker stays ahead of playback
+  const RING = 600, AHEAD = 240, ring = new Float32Array(RING * N * 2);
+  let asked = STEPS - 1 + AHEAD;
+  const worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
+  worker.onmessage = (e) => {
+    const { from, n, out } = e.data;
+    if (from < STEPS) pos.set(out, from * N * 2);
+    else for (let k = 0; k < n; k++) ring.set(out.subarray(k * N * 2, (k + 1) * N * 2), ((from + k - STEPS) % RING) * N * 2);
+    ready = from + n - 1;
+  };
+  worker.postMessage({ N, M, W, H, bg, t1, t2, STEPS, WARM, AHEAD });
+  const want = (step) => { if (step + AHEAD > asked) { asked = step + 2 * AHEAD; worker.postMessage({ upto: asked }); } };
+
+  // ---------- per-particle constants for drawing and the end card ----------
+  const alpha = new Float32Array(N);
+  for (let i = 0; i < N; i++) alpha[i] = bg[i] ? 0.12 + rnd() * 0.16 : 0.22 + rnd() * 0.33;  // the field recedes; the word carries the light
+  const BANDS = 4, groups = [[], [], [], []];
+  for (let i = 0; i < N; i++) groups[Math.min(3, Math.floor(((alpha[i] - 0.12) / 0.43) * 4))].push(i);
+  const bands = groups.map((b) => Int32Array.from(b));
+
+  // a particle's position at time t, read from the integration (the timeline, then the ring) and interpolated
+  const WW = W + 60, HH = H + 60;
+  const wrap = (v, span) => ((((v + 30) % span) + span) % span) - 30;
+  const P = [0, 0];
+  const src = (f) => (f < STEPS ? pos : ring), idx = (f, i) => ((f < STEPS ? f : (f - STEPS) % RING) * N + i) * 2;
+  function at(i, t) {
+    const s = Math.max(0, Math.min(ready, (t + WARM) * 60)), f = Math.floor(s), fr = s - f;
+    const A = src(f), a = idx(f, i);
+    if (fr > 0 && f < ready) { const B = src(f + 1), b = idx(f + 1, i); P[0] = A[a] + (B[b] - A[a]) * fr; P[1] = A[a + 1] + (B[b + 1] - A[a + 1]) * fr; }
+    else { P[0] = A[a]; P[1] = A[a + 1]; }
+    return P;
   }
 
-  // ---------- one function draws time t ----------
-  const IVORY = '237, 230, 214', BANDS = 4;
-  function draw(t) {
-    const target = Math.floor(Math.max(0, t) / STEP);
-    if (target < simStep || simStep < 0) reset();
-    while (simStep < target) step();
+  // ---------- the pointer: it drags the current near it and steers the field ----------
+  const IA = { x: -1e4, y: -1e4, lt: 0, rvx: 0, rvy: 0, vx: 0, vy: 0, inf: 0, wx: 0, wy: 0, wvx: 0, wvy: 0 };
+  let live = false;                 // only live playback bends the frame; seek(t) alone is exact
+  const SIG2 = 2 * 120 * 120, R3 = 330;
+  function bend(i, k) {             // k: the sample's age in steps, so trails curve toward the motion
+    if (bg[i] && (IA.wx || IA.wy)) { P[0] = wrap(P[0] + IA.wx - IA.wvx * k / 60, WW); P[1] = wrap(P[1] + IA.wy - IA.wvy * k / 60, HH); }
+    if (IA.inf < 0.01) return;
+    const dx = P[0] - IA.x, dy = P[1] - IA.y;
+    if (dx < -R3 || dx > R3 || dy < -R3 || dy > R3) return;
+    const f = Math.exp(-(dx * dx + dy * dy) / SIG2) * IA.inf * (1 - k / 20), d = Math.sqrt(dx * dx + dy * dy) + 1;
+    P[0] += f * (IA.vx * 0.11 + (dx / d) * 18);
+    P[1] += f * (IA.vy * 0.11 + (dy / d) * 18);
+  }
+  const clampV = (v) => Math.max(-900, Math.min(900, v));
+  if (!RENDER && !reduce) {
+    addEventListener('pointermove', (e) => {
+      const n = performance.now();
+      if (IA.lt && n - IA.lt < 120) { const dt = Math.max(8, n - IA.lt) / 1000; IA.rvx = clampV((e.clientX - IA.x) / dt); IA.rvy = clampV((e.clientY - IA.y) / dt); }
+      IA.x = e.clientX; IA.y = e.clientY; IA.lt = n;
+    }, { passive: true });
+    const leave = () => { IA.lt = 0; };
+    document.documentElement.addEventListener('pointerleave', leave);
+    addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') leave(); });
+    addEventListener('blur', leave);
+  }
+  function feel(now, dt) {          // ease the pointer's influence in and out, and let the steering settle
+    const active = IA.lt && now - IA.lt < 1500;
+    IA.rvx *= Math.exp(-dt * 7); IA.rvy *= Math.exp(-dt * 7);
+    const k = 1 - Math.exp(-dt * 6);
+    IA.vx += (IA.rvx - IA.vx) * k; IA.vy += (IA.rvy - IA.vy) * k;
+    IA.inf += ((active ? 1 : 0) - IA.inf) * (1 - Math.exp(-dt * 3));
+    const kw = 1 - Math.exp(-dt * 1.2);
+    IA.wvx += (Math.max(-70, Math.min(70, IA.vx * 0.1)) - IA.wvx) * kw; IA.wvy += (Math.max(-70, Math.min(70, IA.vy * 0.1)) - IA.wvy) * kw;
+    IA.wx += IA.wvx * dt; IA.wy += IA.wvy * dt;
+  }
+
+  const easeOut = (x) => 1 - Math.pow(1 - x, 3), clamp01 = (x) => Math.max(0, Math.min(1, x));
+  const FADE = [[0, 4, 1], [4, 8, 0.62], [8, 12, 0.34], [12, 15, 0.14]];  // the trail's 16 positions in four fade steps
+
+  // ---------- one function computes every visual from t ----------
+  function seek(t) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = '#0B0F17';
+    ctx.fillStyle = INK;
     ctx.fillRect(0, 0, W, H);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineWidth = 1;
-    ctx.lineCap = 'round';
-    // trails: each particle's last 16 positions as a 1px line, drawn in a few fade steps (one stroke per depth band
-    // and step), brightest at the head and fading toward the tail
-    const STEPS = [[1, 4, 0.9], [4, 8, 0.6], [8, 12, 0.34], [12, TRAIL - 1, 0.14]];
-    for (let band = 0; band < BANDS; band++) {
-      const a0 = 0.12 + (band + 0.5) * (0.43 / BANDS);
-      for (const [from, to, f] of STEPS) {
-        ctx.strokeStyle = `rgba(${IVORY}, ${(a0 * f).toFixed(3)})`;
-        ctx.beginPath();
-        for (const i of bandIdx[band]) {
-          const b = i * TRAIL * 2;
-          let h = (head - from + 1 + TRAIL) % TRAIL, x = hist[b + h * 2], y = hist[b + h * 2 + 1];
-          ctx.moveTo(x, y);
-          for (let age = from; age < to; age++) {
-            h = (head - age + TRAIL) % TRAIL;
-            const nx = hist[b + h * 2], ny = hist[b + h * 2 + 1];
-            if (Math.abs(nx - x) > 60 || Math.abs(ny - y) > 60) break;  // a wrap around the edge: no line across the screen
-            ctx.lineTo(nx, ny); x = nx; y = ny;
+    const bendOn = live && (IA.inf > 0.01 || IA.wx || IA.wy);
+    if (ready >= 0) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineWidth = 1;
+      ctx.lineJoin = 'round';
+      for (let band = 0; band < BANDS; band++) {
+        const a0 = 0.12 + (band + 0.5) * (0.43 / BANDS), ids = bands[band];
+        for (const [from, to, f] of FADE) {
+          ctx.strokeStyle = `rgba(${IVORY}, ${(a0 * f).toFixed(3)})`;
+          ctx.beginPath();
+          for (const i of ids) {
+            at(i, t - from / 60); if (bendOn) bend(i, from);
+            let x = P[0], y = P[1];
+            ctx.moveTo(x, y);
+            for (let k = from + 1; k <= to; k++) {
+              at(i, t - k / 60); if (bendOn) bend(i, k);
+              if (Math.abs(P[0] - x) > 40 || Math.abs(P[1] - y) > 40) break;  // a wrap at the edge: no line across the frame
+              ctx.lineTo(P[0], P[1]); x = P[0]; y = P[1];
+            }
           }
+          ctx.stroke();
         }
-        ctx.stroke();
+        // the heads: a fine point, so particles at rest in the letters still read as engraving
+        const sz = band >= 2 ? 1.3 : 1.05, hs = sz / 2;
+        ctx.fillStyle = `rgba(${IVORY}, ${a0.toFixed(3)})`;
+        ctx.beginPath();
+        for (const i of ids) { at(i, t); if (bendOn) bend(i, 0); ctx.rect(P[0] - hs, P[1] - hs, sz, sz); }
+        ctx.fill();
       }
-      // heads: fine dots for this depth band in one fill
-      ctx.fillStyle = `rgba(${IVORY}, ${Math.min(0.55, a0 + 0.08).toFixed(3)})`;
-      ctx.beginPath();
-      const sz = band === 3 ? 1.5 : band === 2 ? 1.3 : 1.1, hs = sz / 2;
-      for (const i of bandIdx[band]) ctx.rect(px[i] - hs, py[i] - hs, sz, sz);
-      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
     }
-    ctx.globalCompositeOperation = 'source-over';
+    // the tagline rises 12px and fades in beneath the lockup at 8.6 s (600 ms, ease-out cubic), 60% opacity
+    const k = easeOut(clamp01((t - 8.6) / 0.6));
+    if (k > 0) {
+      const size = narrow ? Math.max(11, Math.min(15, W / 30)) : 20;
+      ctx.font = `400 ${size}px "IBM Plex Mono"`;
+      ctx.letterSpacing = '0.12em';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = `rgba(${IVORY}, ${(0.6 * k).toFixed(3)})`;
+      const ty = lockBottom + (narrow ? 24 : 32) + 12 * (1 - k);
+      if (narrow) { ctx.fillText('A personal market terminal', W / 2, ty); ctx.fillText('the day as a story, a desk to dig in', W / 2, ty + size * 1.7); }
+      else ctx.fillText(TAGLINE, W / 2, ty);
+      ctx.letterSpacing = '0px';
+    }
+    // the index below appears with the lockup
+    const u = easeOut(clamp01((t - 9.0) / 0.7));
+    below.style.opacity = String(u);
+    below.style.transform = `translate(-50%, ${(1 - u) * 10}px)`;
+    below.style.pointerEvents = u > 0.5 ? 'auto' : 'none';
   }
 
-  // ---------- play, seek, resize ----------
-  let playing = !reduce, t0 = performance.now(), last = 0;
+  // ---------- playback: requestAnimationFrame drives seek (not with ?render) ----------
+  let playing = false, t0 = 0, clock = 0, lastNow = 0;
   function loop(now) {
     if (!playing) return;
-    let t = (now - t0) / 1000;
-    if (t - last > 0.5) { t0 += (t - last - STEP) * 1000; t = last + STEP; }  // after a hidden tab, carry on instead of racing to catch up
-    last = t;
-    draw(t);
+    const dt = lastNow ? Math.min(0.05, (now - lastNow) / 1000) : 0;
+    lastNow = now;
+    clock = (now - t0) / 1000;
+    // the clock never outruns the simulation (a slow device, or a tab coming back): it waits for the worker
+    if ((clock + WARM) * 60 > ready - 1) { clock = Math.max(0, (ready - 1) / 60 - WARM); t0 = now - clock * 1000; }
+    want(Math.floor((clock + WARM) * 60));
+    feel(now, dt);
+    live = true; seek(clock); live = false;
     requestAnimationFrame(loop);
   }
-  window.__seek = (t) => { playing = false; last = t; draw(t); };
-  window.__play = () => { if (playing) return; playing = true; t0 = performance.now() - last * 1000; requestAnimationFrame(loop); };
-  let rt = null;
-  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { simStep = -1; draw(last); }, 200); });
-  if (reduce) draw(8.5); else requestAnimationFrame(loop);  // with reduced motion, show the word held still
-  body.classList.add('go');
+  const quiet = () => { IA.lt = 0; IA.inf = 0; IA.wx = IA.wy = IA.wvx = IA.wvy = IA.vx = IA.vy = IA.rvx = IA.rvy = 0; };
+  window.seek = (t) => { clock = t; seek(t); };
+  window.__seek = (t) => { playing = false; quiet(); clock = t; seek(t); };
+  window.__play = () => { if (!playing) { playing = true; lastNow = 0; t0 = performance.now() - clock * 1000; requestAnimationFrame(loop); } };
+  window.__ready = () => ready >= STEPS - 1;
+  if (RENDER) window.__dbg = { pos, N, STEPS, bg };
+  const skip = () => { if (playing && clock < 9) t0 = performance.now() - 9000; };  // a key or a tap jumps to the lockup
+  addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) skip(); });
+  canvas.addEventListener('click', skip);
+  seek(0);
+  if (reduce && !RENDER) {  // reduced motion: the end card, still
+    const wait = () => (ready >= STEPS - 1 ? seek(10) : requestAnimationFrame(wait));
+    requestAnimationFrame(wait);
+  } else if (!RENDER) {
+    const wait = (now) => { if (ready >= WARM * 60 + 10) { playing = true; t0 = now; lastNow = 0; requestAnimationFrame(loop); } else requestAnimationFrame(wait); };
+    requestAnimationFrame(wait);
+  }
 })();
