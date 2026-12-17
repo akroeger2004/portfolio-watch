@@ -19,7 +19,9 @@ PW.boot('market.html', async (main) => {
     const after = el('div');
     const zones = el('div');
     let fgRange = '252';
-    card.append(el('div', { class: 'card-head' }, el('h2', { text: 'Fear & Greed Index' }),
+    const fgFull = PW.liveBtn('fg', { name: 'CNN Fear & Greed Index', label: 'FULL SCREEN', local: (host) => PW.lineChart(host, { x: fg.history.map((h) => h[0]), height: host.clientHeight - 10, yMin: 0, yMax: 100, ticks: 4, yFmt: (v) => fmt.num(v, 0),
+      series: [{ name: 'Fear & Greed', values: fg.history.map((h) => h[1]), color: PW.css('--series-1') }] }) });
+    card.append(el('div', { class: 'card-head' }, el('div', { class: 'row' }, el('h2', { text: 'Fear & Greed Index' }), fgFull),
       el('span', { class: 'muted small' }, 'From CNN, updated ', fg.time ? new Date(fg.time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : fg.fetched,
         fg.stale ? el('span', { class: 'pill warn', style: { marginLeft: '6px' }, text: 'Could not refresh; showing the last reading' }) : null)),
       el('div', { class: 'fg-wrap' },
@@ -76,7 +78,8 @@ PW.boot('market.html', async (main) => {
     const parts = el('div', { class: 'fg-parts', style: { marginTop: '14px' } });
     fg.parts.forEach((p) => {
       const sp = el('div', { style: { marginTop: '6px' } });
-      parts.append(el('div', { class: 'fg-part' }, el('div', { class: 'h' }, el('span', { text: p.name }), el('span', { class: 'pill ' + (p.score < 45 ? 'down' : p.score > 55 ? 'up' : ''), text: `${fmt.num(p.score, 0)} · ${p.rating}` })),
+      const PART_LIVE = { market_momentum_sp500: '^GSPC', market_volatility_vix: '^VIX', junk_bond_demand: 'BAMLH0A0HYM2', stock_price_strength: 'S5FI' };
+      parts.append(el('div', { class: 'fg-part' }, el('div', { class: 'h' }, el('span', { text: p.name }), PART_LIVE[p.key] ? PW.liveBtn(PART_LIVE[p.key]) : null, el('span', { class: 'pill ' + (p.score < 45 ? 'down' : p.score > 55 ? 'up' : ''), text: `${fmt.num(p.score, 0)} · ${p.rating}` })),
         el('div', { class: 'muted small', text: p.about }), sp));
       PW.drawn(() => PW.lineChart(sp, { x: p.data.map((d) => d[0]), height: 90, yWidth: 44, ticks: 2, legend: false,
         yFmt: (v) => (Math.abs(v) >= 1000 ? fmt.int(v) : fmt.num(v, Math.abs(v) < 10 ? 2 : 0)), series: [{ name: p.name, values: p.data.map((d) => d[1]), color: PW.css('--ink-3'), width: 1.5 }] }));
@@ -88,11 +91,12 @@ PW.boot('market.html', async (main) => {
 
   main.append(anchor('markets'));
   // ---------- gauges ----------
-  const gcard = el('section', { class: 'card section' }, el('h2', { text: 'Markets' }));
+  const gcard = el('section', { class: 'card section' }, el('div', { class: 'card-head' }, el('h2', { text: 'Markets' }), el('span', { class: 'muted small', text: 'Click any market for a live chart' })));
   const gt = el('div', { class: 'tiles' });
   M.gauges.forEach((g) => {
     const isYield = g.s === '^TNX';
-    gt.append(el('div', { class: 'tile' }, el('div', { class: 'label', text: g.name }),
+    gt.append(el('div', { class: 'tile live-tile', role: 'button', tabindex: '0', title: `Open ${g.name} as a live chart`, onclick: () => PW.live(g.s, { name: g.name }), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); PW.live(g.s, { name: g.name }); } } },
+      el('span', { class: 'live-tag' }, el('i'), 'LIVE'), el('div', { class: 'label', text: g.name }),
       el('div', { class: 'row', style: { justifyContent: 'space-between' } },
         el('div', { class: 'value', style: { fontSize: '19px' }, text: isYield ? fmt.num(g.price, 2) + '%' : fmt.price(g.price) }), PW.spark(g.spark, 80, 26)),
       el('div', { class: 'delta' }, signed(g.chg), el('span', { class: 'muted small' }, ' today · YTD ', signed(g.pytd, fmt.signedPct, 1)))));
@@ -108,7 +112,7 @@ PW.boot('market.html', async (main) => {
   const secBars = el('div');
   const secCard = el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', { text: 'Sectors' }),
     PW.seg([['chg', '1D'], ['pw', '1W'], ['pm', '1M'], ['pq', '3M'], ['pytd', 'YTD'], ['py', '1Y']], sp, (x) => { sp = x; drawSec(); })), secBars,
-    el('div', { class: 'note', text: 'Sector ETFs (XLK, XLF, …). Click a sector to see its stocks in the screener.' }));
+    el('div', { class: 'note', text: 'Sector ETFs (XLK, XLF, …). Click a sector to see its stocks in the screener.' }), PW.liveRow('Live charts', M.sectors.map((x) => x.etf)));
   function drawSec() {
     const rows = M.sectors.slice().sort((a, b) => (b[sp] ?? -1e9) - (a[sp] ?? -1e9));
     secBars.replaceChildren(PW.bars(rows.map((s) => ({ label: `${s.name} (${s.etf})`, value: s[sp], href: 'screener.html#f=' + encodeURIComponent('sec:' + s.name) + '&v=performance' }))));
@@ -144,8 +148,10 @@ PW.boot('market.html', async (main) => {
   const bstats = el('div', { class: 'tiles compact', style: { marginBottom: '10px' } });
   const bcard = el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', { text: 'Market breadth' }),
     PW.seg([['sp500', 'S&P 500'], ['all', 'All over $300M']], bu, (x) => { bu = x; drawBreadth(); })), bstats, aboveBox,
-    el('div', { class: 'note', text: 'Share of stocks trading above their 50- and 200-day averages. A rising index with falling breadth means fewer stocks are carrying it.' }));
-  const hlcard = el('section', { class: 'card' }, el('h2', { text: 'New 52-week highs and lows' }), hlBox,
+    el('div', { class: 'note', text: 'Share of stocks trading above their 50- and 200-day averages. A rising index with falling breadth means fewer stocks are carrying it.' }), PW.liveRow('Live charts', ['S5FI', 'S5TH']));
+  const hlcard = el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', { text: 'New 52-week highs and lows' }),
+    PW.liveBtn('hilo', { name: 'New 52-week highs and lows', label: 'FULL SCREEN', local: (host) => { const d = b[bu]; PW.lineChart(host, { x: b.dates, height: host.clientHeight - 10, yFmt: (v) => fmt.int(v), zero: true, tipFmt: (v) => fmt.int(Math.abs(v)),
+      series: [{ name: 'New highs', values: d.highs, color: PW.css('--up') }, { name: 'New lows (below zero)', values: d.lows.map((x) => -x), color: PW.css('--down') }] }); } })), hlBox,
     el('div', { class: 'note', text: 'Count of stocks closing at a new one-year high (up) or low (down) each day.' }));
   bgrid.append(bcard, hlcard);
   main.append(bgrid);
@@ -183,10 +189,10 @@ PW.boot('market.html', async (main) => {
   } }, '▶ Replay 2 years');
   curveScrub.addEventListener('input', () => { curveAt = +curveScrub.value; drawCurve(curveBox); });
   ygrid.append(
-    el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', { text: 'Treasury yield curve' }), el('span', { class: 'muted small', text: 'FRED' })),
+    el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', { text: 'Treasury yield curve' }), el('span', { class: 'muted small', text: 'FRED' })), PW.liveRow('Live charts', ['DGS3MO', 'DGS2', 'DGS5', 'DGS10', 'DGS30']),
       el('div', { class: 'row', style: { marginBottom: '6px' } }, curvePlay, curveScrub, curveLabel), curveBox,
       el('div', { class: 'note', text: 'Yields by maturity today, a month ago and a year ago. When short yields sit above long ones (inverted), markets expect rate cuts, often because of slowing growth.' })),
-    el('section', { class: 'card' }, el('h2', { text: 'Rates and credit' }), spreadBox,
+    el('section', { class: 'card' }, el('h2', { text: 'Rates and credit' }), PW.liveRow('Live charts', ['DGS10', 'DGS2', 'T10Y2Y', 'DFF', 'BAMLH0A0HYM2']), spreadBox,
       el('div', { class: 'note', text: 'The high-yield spread is the extra yield on junk bonds over Treasuries. It widens when investors worry about defaults.' })));
   main.append(ygrid);
   PW.drawn(() => drawCurve(curveBox));
@@ -215,7 +221,7 @@ PW.boot('market.html', async (main) => {
       const yearAgo = e.points.filter((x) => x[0] <= PW.addDays(last[0], -360)).pop();
       const host = el('div');
       const unit = (x) => (e.unit === '%' ? fmt.num(x, 1) + '%' : e.unit === 'K' ? fmt.num(x, 0) + 'K' : fmt.num(x, 1));
-      ecoGrid.append(el('article', { class: 'finding' }, el('div', { class: 'card-head' }, el('h3', { text: e.name }), el('span', { class: 'muted small', text: fmt.date(last[0], { month: 'short', year: 'numeric' }) })),
+      ecoGrid.append(el('article', { class: 'finding' }, el('div', { class: 'card-head' }, el('h3', { text: e.name }), PW.liveBtn(e.id, { name: e.name }), el('span', { class: 'muted small', text: fmt.date(last[0], { month: 'short', year: 'numeric' }) })),
         el('div', { class: 'kpi-row' }, el('div', null, el('div', { class: 'k', text: 'Latest' }), el('div', { class: 'v', text: unit(last[1]) })),
           prev ? el('div', null, el('div', { class: 'k', text: 'Before' }), el('div', { class: 'v', text: unit(prev[1]) })) : null,
           yearAgo ? el('div', null, el('div', { class: 'k', text: 'A year ago' }), el('div', { class: 'v', text: unit(yearAgo[1]) })) : null),

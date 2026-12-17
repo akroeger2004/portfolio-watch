@@ -187,7 +187,7 @@ window.DESK_PANELS = function (DK) {
     ['Commodities', ['CL=F', 'NG=F', 'GC=F', 'SI=F', 'HG=F']], ['Crypto', ['BTC-USD', 'ETH-USD']], ['Futures', ['ES=F', 'NQ=F', 'YM=F', 'RTY=F']]];
   function pMarket(per = 'chg') {
     const spx = g['^GSPC'] || {}, vix = g['^VIX'];
-    const rowOf = (x) => el('div', { class: 'q-row mk-row' }, el('span', { class: 'n', text: x.name.replace('Treasury yield', 'yield') }),
+    const rowOf = (x) => el('div', { class: 'q-row mk-row' }, el('button', { type: 'button', class: 'n mk-live', title: `Open ${x.name} as a live chart`, onclick: () => PW.live(x.s, { name: x.name }), text: x.name.replace('Treasury yield', 'yield') }),
       el('span', { class: 'p', text: x.s === '^TNX' ? fmt.num(x.price, 2) + '%' : fmt.price(x.price) }), chg(x[per]), rangeBar(x.spark, x.price, 'Six-month range'));
     return {
       say: el('span', null, `S&P 500 ${spx[per] >= 0 ? 'up' : 'down'} `, el('em', { text: fmt.pct(Math.abs(spx[per]), 2) }), ` ${perWord[per]}` + (vix ? `; the VIX at ${fmt.num(vix.price, 1)}.` : '.')),

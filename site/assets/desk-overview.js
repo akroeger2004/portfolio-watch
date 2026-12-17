@@ -15,7 +15,9 @@ window.DESK_OVERVIEW = function (DK) {
   const quote = (label, s, dp) => {
     const x = g[s];
     if (!x) return null;
-    return stat(label, s === '^TNX' ? fmt.num(x.price, 2) + '%' : fmt.num(x.price, dp == null ? 2 : dp), fmt.signedPct(x.chg), cls(s === '^VIX' ? -x.chg : x.chg));
+    const n = stat(label, s === '^TNX' ? fmt.num(x.price, 2) + '%' : fmt.num(x.price, dp == null ? 2 : dp), fmt.signedPct(x.chg), cls(s === '^VIX' ? -x.chg : x.chg));
+    n.classList.add('ov-live'); n.title = `Open ${label} as a live chart`; n.addEventListener('click', () => PW.live(s, { name: label }));
+    return n;
   };
   const head = (eyebrow, title, deck) => el('div', { class: 'ov-head' }, el('div', { class: 'ov-eye', text: eyebrow }), el('h2', { class: 'ov-title', text: title }), deck ? el('p', { class: 'ov-deck' }, deck) : null);
 

@@ -846,3 +846,37 @@ table th { font-family: var(--font-mono); letter-spacing: .08em; }
 .case-dl h3 { font-family: "Archivo Black", var(--font-display); font-weight: 400; font-size: 16px; margin-bottom: 4px; }
 .case-dl p { margin: 0 0 4px; color: var(--ink-2); line-height: 1.55; }
 .case-dl .case-trade { font-size: 13px; color: var(--ink-3); }
+
+/* live charts: a full-screen TradingView viewer with a market switcher */
+.live-back { position: fixed; inset: 0; z-index: 400; background: rgba(5, 7, 11, .78); display: grid; place-items: center; padding: 3vh 2vw; animation: hUp .18s ease both; }
+.live { width: min(1500px, 96vw); height: min(900px, 92vh); display: flex; flex-direction: column; background: var(--page); border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; box-shadow: 0 30px 80px rgba(0, 0, 0, .55); }
+.live-h { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.live-t { font-family: "Archivo Black", var(--font-display); font-weight: 400; font-size: 22px; margin: 0; }
+.live-s { font: 500 11px var(--font-mono); letter-spacing: .06em; color: var(--ink-3); margin-top: 2px; }
+.live-ext { font: 500 11.5px var(--font-mono); letter-spacing: .08em; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 6px 10px; text-decoration: none; white-space: nowrap; }
+.live-ext:hover { color: var(--ink); text-decoration: none; }
+.live-x { border: 1px solid var(--line-2); background: none; color: var(--ink); width: 34px; height: 34px; border-radius: 4px; cursor: pointer; font-size: 15px; }
+.live-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr); }
+.live-side { overflow: auto; border-right: 1px solid var(--line); padding: 8px 6px 14px; }
+.live-g { margin-bottom: 8px; }
+.live-gh { font: 500 9.5px var(--font-mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3); padding: 8px 10px 4px; }
+.live-side button { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--ink-2); font: 500 12.5px var(--font); padding: 5px 10px; border-radius: 3px; cursor: pointer; }
+.live-side button:hover { color: var(--ink); background: var(--row-hover); }
+.live-side button.on { color: var(--page); background: var(--ink); }
+.live-main { min-width: 0; min-height: 0; position: relative; }
+.live-local { position: absolute; inset: 16px 18px 12px; }
+@media (max-width: 760px) { .live-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .live-side { display: flex; gap: 4px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 6px; } .live-g { display: flex; gap: 2px; margin: 0; } .live-gh { display: none; } .live-side button { white-space: nowrap; width: auto; } }
+.live-btn, .live-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line-2); background: none; color: var(--ink-2); font: 500 10px var(--font-mono); letter-spacing: .12em; padding: 3px 7px; border-radius: 3px; cursor: pointer; white-space: nowrap; }
+.live-btn:hover, .live-chip:hover { color: var(--ink); border-color: var(--ink-3); }
+.live-btn i, .live-chip i, .live-tag i { width: 6px; height: 6px; border-radius: 50%; background: var(--up); display: inline-block; }
+.live-chip { font: 500 11.5px var(--font); letter-spacing: 0; padding: 4px 9px; }
+.live-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 0; }
+.live-rl { font: 500 10px var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); margin-right: 4px; }
+.live-tile { position: relative; cursor: pointer; transition: border-color .2s; }
+.live-tile:hover, .live-tile:focus-visible { border-color: var(--ink-3); }
+.live-tag { position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; gap: 4px; font: 500 9px var(--font-mono); letter-spacing: .14em; color: var(--ink-3); opacity: 0; transition: opacity .2s; }
+.live-tile:hover .live-tag, .live-tile:focus-visible .live-tag { opacity: 1; }
+.mk-live { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-live:hover { color: #EDE6D6; text-decoration: underline; text-underline-offset: 3px; }
+.ov-live { cursor: pointer; }
+.ov-live:hover .ov-v { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
