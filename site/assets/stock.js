@@ -101,7 +101,7 @@ PW.boot('', async (main) => {
       ['Safety', 'Steadier and less indebted scores higher', [['vol1m', false, null, 'Volatility'], ['beta', false, null, 'Beta'], ['dd', true, null, 'Drop from high'], ['de', false, null, 'Debt/equity']]],
     ];
     const letter = (sc) => (sc >= 90 ? 'A+' : sc >= 80 ? 'A' : sc >= 70 ? 'A-' : sc >= 62 ? 'B+' : sc >= 54 ? 'B' : sc >= 46 ? 'B-' : sc >= 38 ? 'C+' : sc >= 30 ? 'C' : sc >= 20 ? 'C-' : sc >= 10 ? 'D' : 'F');
-    const colorOf = (l) => ({ A: '#059669', B: '#0d9488', C: '#d97706', D: '#dc2626', F: '#991b1b' }[l[0]]);
+    const colorOf = (l) => ({ A: '#3f9f74', B: '#5f9e86', C: '#b08a4e', D: '#c95b4a', F: '#9b3f33' }[l[0]]);
     const cards = G.map(([name, about, metrics]) => {
       const parts = metrics.map(([k, hi, ok, label]) => [label, pctile(k, hi, ok)]).filter(([, v2]) => isNum(v2));
       if (!parts.length) return el('div', { class: 'grade' }, el('div', { class: 'g', style: { background: PW.css('--ink-3') }, text: '–' }), el('div', { class: 'gl', text: name }), el('div', { class: 'gs', text: 'Not enough data' }));

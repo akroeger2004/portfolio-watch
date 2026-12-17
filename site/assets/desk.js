@@ -1,7 +1,7 @@
 /* The Desk (desk.html): the day in one full-screen place. Brief tells the session as a scrolling story
    while one chart of the S&P 500's companies changes shape beside the text; Terminal is a workspace of
    panels run from a command line. Panels live in desk-panels.js; the pop-up views (a stock, lists,
-   comparisons, help) in desk-views.js. A moving background reacts to volatility and the market's mood. */
+   comparisons, help) in desk-views.js. Each layout opens with an overview (desk-overview.js). */
 (async () => {
   'use strict';
   const { el, svg, fmt, isNum } = PW;
@@ -42,7 +42,7 @@
   const pos = (x) => (x > 0 ? 'pos' : x < 0 ? 'neg' : 'zer');
   const short = (n) => (n || '').replace(/,? (Inc\.?|Corporation|Corp\.?|Co\.?|Company|Ltd\.?|plc|Holdings|Group)( .*)?$/i, '').replace(/ \(The\)$/, '');
   const heat = (x, lim = 3) => {  // vivid red / slate / green that reads on the dark background
-    const t = Math.max(-1, Math.min(1, (isNum(x) ? x : 0) / lim)), mid = [70, 84, 108], to = t < 0 ? [255, 77, 90] : [24, 214, 132], a = Math.abs(t);
+    const t = Math.max(-1, Math.min(1, (isNum(x) ? x : 0) / lim)), mid = [58, 64, 78], to = t < 0 ? [236, 118, 100] : [96, 200, 146], a = Math.abs(t);
     return `rgb(${mid.map((c, k) => Math.round(c + (to[k] - c) * a)).join(',')})`;
   };
   const members = S.rows.filter((r) => (r.idx || '').includes('S') && isNum(r.chg)).sort((a, b) => a.chg - b.chg);
@@ -192,32 +192,94 @@
   document.body.append(story);
 
   const W = 900, H = 640, CX = W / 2, CY = 330;
+  // three stacked surfaces with one coordinate system: the charts under the dots, the dots on a canvas, the labels on top.
+  // One canvas and one animation loop keep the 503 dots smooth while you scroll (as SVG circles they repainted the whole chart every frame).
+  const art = el('div', { class: 'st-art' });
   const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'The S&P 500 companies as dots' });
-  stage.append(root);
+  const cv = el('canvas', { class: 'st-dots', 'aria-hidden': 'true' });
+  const rootTop = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'st-top', 'aria-hidden': 'true' });
+  art.append(root, cv, rootTop);
+  stage.append(art);
   const L = {};
-  const addLayer = (n) => { L[n] = svg('g', { class: 'layer', opacity: '0' }); root.append(L[n]); };
-  ['line', 'axis', 'egrid', 'bgrid'].forEach(addLayer);
-  const dotsG = svg('g');
-  root.append(dotsG);
-  ['tm', 'breadth', 'sectors', 'movers', 'earnings', 'rates', 'gauge', 'yours', 'since', 'next'].forEach(addLayer);
-  const dots = members.map((r, i) => {
-    const c = svg('circle', { class: 'dot', r: 4, cx: 0, cy: 0 });
-    c.style.transitionDelay = reduce ? '0ms' : `${(i % 40) * 9}ms`;
-    c._r = r;
-    c.addEventListener('pointermove', (e) => PW.tip(e, el('div', { class: 't-head', text: `${r.t} · ${short(r.n)}` }), PW.tipRow('Today', fmt.signedPct(r.chg)),
-      per !== '1d' ? PW.tipRow(PER[per].label, fmt.signedPct(r[PER[per].key])) : null, isNum(c._tm) ? PW.tipRow('That day', fmt.signedPct(c._tm)) : null,
-      PW.tipRow('Sector', r.sec || '–'), expo.has(r.t) ? PW.tipRow(v ? (isSample ? 'Sample money in it' : 'Your money in it') : 'Index weight', v ? fmt.money(expo.get(r.t)) : fmt.pct(expo.get(r.t), 2)) : null));
-    c.addEventListener('pointerleave', PW.untip);
-    c.addEventListener('click', () => { PW.untip(); DK.openSecurity(r.t); });
-    dotsG.append(c);
-    return c;
-  });
+  const addLayer = (n, into) => { L[n] = svg('g', { class: 'layer', opacity: '0' }); into.append(L[n]); };
+  ['line', 'axis', 'egrid', 'bgrid'].forEach((n) => addLayer(n, root));
+  ['tm', 'breadth', 'sectors', 'movers', 'earnings', 'rates', 'gauge', 'yours', 'since', 'next'].forEach((n) => addLayer(n, rootTop));
+  const rgbOf = (c) => { if (!c) return null; if (c[0] === '#') { const h = c.length === 4 ? c.slice(1).split('').map((x) => x + x).join('') : c.slice(1, 7); return [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16)); } const m = c.match(/[\d.]+/g); return m ? m.slice(0, 3).map(Number) : null; };
+  const dots = members.map((r, i) => ({ _r: r, _tm: null, d: reduce ? 0 : (i % 40) * 9, t0: 0, f: { x: CX, y: CY, s: 0.3, o: 0, c: [58, 64, 78] }, to: { x: CX, y: CY, s: 0.3, o: 0, c: [58, 64, 78] } }));
+  const easeIO = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+  const easeO = (k) => 1 - Math.pow(1 - k, 2);
+  const MOVE_MS = 1000, FADE_MS = 700;
+  let nowT = performance.now();
+  function cur(c, now) {  // where a dot is at this moment, between its last place and its next
+    const k1 = Math.max(0, Math.min(1, (now - c.t0) / MOVE_MS)), k2 = Math.max(0, Math.min(1, (now - c.t0) / FADE_MS)), e = easeIO(k1), e2 = easeO(k2), a = c.f, b = c.to;
+    return { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e, s: a.s + (b.s - a.s) * e, o: a.o + (b.o - a.o) * e2, c: [0, 1, 2].map((j) => a.c[j] + (b.c[j] - a.c[j]) * e2) };
+  }
   const place = (c, x, y, s = 1, fill, op = 1) => {
-    c.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(2)})`;
-    if (fill) c.style.fill = fill;
-    c.style.opacity = String(op);
+    const now = performance.now(), at = cur(c, now);
+    c.f = at;
+    c.to = { x, y, s, o: op, c: (fill && rgbOf(fill)) || c.to.c };
+    c.t0 = now + c.d;
+    kick();
   };
-  const where = (c) => { const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(c.style.transform); return m ? [+m[1], +m[2]] : [CX, CY]; };
+  const where = (c) => [c.to.x, c.to.y];
+  // the canvas: sized to the stage, mapped like the SVG's viewBox (centered, aspect kept)
+  const ctx2 = cv.getContext('2d');
+  let geo = { k: 1, ox: 0, oy: 0, dpr: 1 }, raf = 0, hover = null;
+  function fit() {
+    const r = art.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+    if (!r.width || !r.height) return;
+    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+    const k = Math.min(r.width / W, r.height / H);
+    geo = { k, ox: (r.width - W * k) / 2, oy: (r.height - H * k) / 2, dpr };
+    draw(performance.now());
+  }
+  function draw(now) {
+    ctx2.setTransform(geo.dpr, 0, 0, geo.dpr, 0, 0);
+    ctx2.clearRect(0, 0, cv.width, cv.height);
+    let busy = false;
+    for (const c of dots) {
+      if (now < c.t0 + MOVE_MS) busy = true;
+      const p = cur(c, now);
+      c._p = p;
+      if (p.o < 0.004) continue;
+      ctx2.globalAlpha = Math.min(1, p.o);
+      ctx2.fillStyle = `rgb(${p.c[0] | 0},${p.c[1] | 0},${p.c[2] | 0})`;
+      ctx2.beginPath();
+      ctx2.arc(geo.ox + p.x * geo.k, geo.oy + p.y * geo.k, Math.max(0.4, 4 * p.s * geo.k), 0, 6.2832);
+      ctx2.fill();
+    }
+    if (hover && hover._p && hover._p.o > 0.2) {
+      ctx2.globalAlpha = 1; ctx2.strokeStyle = '#EDE6D6'; ctx2.lineWidth = 1.5;
+      ctx2.beginPath(); ctx2.arc(geo.ox + hover._p.x * geo.k, geo.oy + hover._p.y * geo.k, 4 * hover._p.s * geo.k + 2.5, 0, 6.2832); ctx2.stroke();
+    }
+    ctx2.globalAlpha = 1;
+    return busy;
+  }
+  function kick() {
+    if (raf) return;
+    const loop = (now) => { nowT = now; raf = draw(now) ? requestAnimationFrame(loop) : 0; };
+    raf = requestAnimationFrame(loop);
+  }
+  new ResizeObserver(fit).observe(art);
+  requestAnimationFrame(fit);
+  // hover and click: the nearest visible dot under the pointer
+  const pick = (e) => {
+    const r = cv.getBoundingClientRect(), x = (e.clientX - r.left - geo.ox) / geo.k, y = (e.clientY - r.top - geo.oy) / geo.k;
+    let best = null, bd = Infinity;
+    for (const c of dots) { const p = c._p; if (!p || p.o < 0.3) continue; const d = (p.x - x) ** 2 + (p.y - y) ** 2, rr = (4 * p.s + 3) ** 2; if (d < rr && d < bd) { bd = d; best = c; } }
+    return best;
+  };
+  cv.addEventListener('pointermove', (e) => {
+    const c = pick(e);
+    if (c !== hover) { hover = c; cv.style.cursor = c ? 'pointer' : ''; if (!raf) draw(performance.now()); }
+    if (!c) { PW.untip(); return; }
+    const r = c._r;
+    PW.tip(e, el('div', { class: 't-head', text: `${r.t} · ${short(r.n)}` }), PW.tipRow('Today', fmt.signedPct(r.chg)),
+      per !== '1d' ? PW.tipRow(PER[per].label, fmt.signedPct(r[PER[per].key])) : null, isNum(c._tm) ? PW.tipRow('That day', fmt.signedPct(c._tm)) : null,
+      PW.tipRow('Sector', r.sec || '–'), expo.has(r.t) ? PW.tipRow(v ? (isSample ? 'Sample money in it' : 'Your money in it') : 'Index weight', v ? fmt.money(expo.get(r.t)) : fmt.pct(expo.get(r.t), 2)) : null);
+  });
+  cv.addEventListener('pointerleave', () => { hover = null; PW.untip(); if (!raf) draw(performance.now()); });
+  cv.addEventListener('click', (e) => { const c = pick(e); if (c) { PW.untip(); DK.openSecurity(c._r.t); } });
   const dust = () => dots.forEach((c) => { const [x, y] = where(c); place(c, x, y, 0.6, null, 0.05); });
   const niceLim = (x) => [3, 4, 6, 8, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100].find((n) => n >= x * 1.05) || 100;
   const sgn = (x, d = 2) => (x >= 0 ? '+' : '−') + fmt.num(Math.abs(x), d);
@@ -291,8 +353,8 @@
   };
   function buildBreadth() {
     const withS = members.filter((r) => isNum(r.s50)), n = withS.length || 1, a = withS.filter((r) => r.s50 > 0).length;
-    L.breadth.append(svg('text', { x: BW.x1, y: 128, style: 'fill:#22d88a;letter-spacing:.12em;font-weight:600', text: `ABOVE THE 50-DAY AVERAGE · ${Math.round((a / n) * 100)}%` }),
-      svg('text', { x: BW.x2, y: 128, style: 'fill:#ff5f62;letter-spacing:.12em;font-weight:600', text: `BELOW IT · ${Math.round(((n - a) / n) * 100)}%` }));
+    L.breadth.append(svg('text', { x: BW.x1, y: 128, style: 'fill:#6fcf9f;letter-spacing:.12em;font-weight:600', text: `ABOVE THE 50-DAY AVERAGE · ${Math.round((a / n) * 100)}%` }),
+      svg('text', { x: BW.x2, y: 128, style: 'fill:#ee8a76;letter-spacing:.12em;font-weight:600', text: `BELOW IT · ${Math.round(((n - a) / n) * 100)}%` }));
     const b = M.breadth && M.breadth.sp500;
     if (b && b.above50 && b.above50.length > 20) {
       const arr = b.above50, X0 = 90, X1 = W - 90, Y = (x) => 610 - (x / 100) * 100;
@@ -314,7 +376,7 @@
   function buildSectors() {
     L.sectors.replaceChildren();
     PD.secs.forEach((s, i) => L.sectors.append(...[svg('text', { class: 'lab', x: colX(i), y: i % 2 ? 630 : 610, 'text-anchor': 'middle', 'font-size': 11.5, text: SHORT[s.k] || s.k }),
-      svg('text', { x: colX(i), y: 74, 'text-anchor': 'middle', 'font-size': 11.5, style: `fill:${s.avg >= 0 ? '#22d88a' : '#ff5f62'};font-weight:600`, text: fmt.signedPct(s.avg, 1) }),
+      svg('text', { x: colX(i), y: 74, 'text-anchor': 'middle', 'font-size': 11.5, style: `fill:${s.avg >= 0 ? '#6fcf9f' : '#ee8a76'};font-weight:600`, text: fmt.signedPct(s.avg, 1) }),
       s.etf ? svg('text', { x: colX(i), y: 56, 'text-anchor': 'middle', 'font-size': 10, text: s.etf }) : null].filter(Boolean)));
     L.sectors.append(svg('line', { class: 'axis', x1: 70, x2: W - 70, y1: CY, y2: CY }));
   }
@@ -333,11 +395,11 @@
   const dotOf = Object.fromEntries(dots.map((c) => [c._r.t, c]));
   const mx = (i) => 150 + i * ((W - 300) / 4);
   function buildMovers() {
-    L.movers.replaceChildren(svg('text', { x: CX, y: 84, 'text-anchor': 'middle', 'font-size': 12, style: 'fill:#22d88a;letter-spacing:.16em;font-weight:600', text: 'BIGGEST GAINERS' }),
-      svg('text', { x: CX, y: 448, 'text-anchor': 'middle', 'font-size': 12, style: 'fill:#ff5f62;letter-spacing:.16em;font-weight:600', text: 'BIGGEST DECLINERS' }));
+    L.movers.replaceChildren(svg('text', { x: CX, y: 84, 'text-anchor': 'middle', 'font-size': 12, style: 'fill:#6fcf9f;letter-spacing:.16em;font-weight:600', text: 'BIGGEST GAINERS' }),
+      svg('text', { x: CX, y: 448, 'text-anchor': 'middle', 'font-size': 12, style: 'fill:#ee8a76;letter-spacing:.16em;font-weight:600', text: 'BIGGEST DECLINERS' }));
     [[PD.top, 136], [PD.bottom, 500]].forEach(([list, y]) => list.forEach((r, i) => L.movers.append(
       svg('text', { class: 'lab', x: mx(i), y: y + 44, 'text-anchor': 'middle', 'font-size': 15, text: r.t }),
-      svg('text', { x: mx(i), y: y + 62, 'text-anchor': 'middle', 'font-size': 12, style: `fill:${PD.val(r) >= 0 ? '#22d88a' : '#ff5f62'};font-weight:600`, text: fmt.signedPct(PD.val(r), 1) }))));
+      svg('text', { x: mx(i), y: y + 62, 'text-anchor': 'middle', 'font-size': 12, style: `fill:${PD.val(r) >= 0 ? '#6fcf9f' : '#ee8a76'};font-weight:600`, text: fmt.signedPct(PD.val(r), 1) }))));
   }
   STATES.movers = () => {
     const mv = new Set(PD.top.concat(PD.bottom).map((r) => r.t)), bins = new Map();
@@ -437,7 +499,7 @@
   function buildGauge() {
     if (!fg) return;
     const cx = CX, cy = 300, R = 190, pt = (s, r) => { const a = Math.PI * (1 - s / 100); return [cx + r * Math.cos(a), cy - r * Math.sin(a)]; };
-    [[0, 25, '#ff5f62'], [25, 45, '#ff9a5c'], [45, 55, '#7b8ca5'], [55, 75, '#7ee0a8'], [75, 100, '#22d88a']].forEach(([a, b, col]) => {
+    [[0, 25, '#ee8a76'], [25, 45, '#e3a27a'], [45, 55, 'rgba(237,230,214,.32)'], [55, 75, '#a7dcc0'], [75, 100, '#6fcf9f']].forEach(([a, b, col]) => {
       const [x1, y1] = pt(a + 0.5, R), [x2, y2] = pt(b - 0.5, R), [x3, y3] = pt(b - 0.5, R - 30), [x4, y4] = pt(a + 0.5, R - 30);
       L.gauge.append(svg('path', { d: `M${x1} ${y1}A${R} ${R} 0 0 1 ${x2} ${y2}L${x3} ${y3}A${R - 30} ${R - 30} 0 0 0 ${x4} ${y4}Z`, fill: col, opacity: '.85' }));
     });
@@ -532,14 +594,14 @@
       L.since.append(svg('line', { x1: 100, x2: W - 130, y1: ys(v.deposits), y2: ys(v.deposits), stroke: '#EDE6D6', 'stroke-dasharray': '3 6', opacity: '.7' }),
         svg('text', { x: W - 134, y: ys(v.deposits) - 7, 'text-anchor': 'end', 'font-size': 11, style: 'fill:#D9D0BC', text: `DEPOSITED ${fmt.money(v.deposits, 0)}` }));
     }
-    const pS = svg('path', { d: pathOf(spyv), fill: 'none', stroke: '#9fb0c8', 'stroke-width': 2, 'stroke-dasharray': '1 0' });
+    const pS = svg('path', { d: pathOf(spyv), fill: 'none', stroke: 'rgba(237,230,214,.55)', 'stroke-width': 2, 'stroke-dasharray': '1 0' });
     const pY = svg('path', { d: pathOf(vals), fill: 'none', stroke: css('--mood-2'), 'stroke-width': 3, 'stroke-linejoin': 'round' });
     const lastY = vals[n - 1], lastS = [...spyv].reverse().find(isNum);
     L.since.append(pS, pY,
       svg('text', { class: 'lab', x: xs(n - 1) + 10, y: ys(lastY) + 5, 'font-size': 13, text: `${isSample ? 'SAMPLE' : 'YOU'} ${fmt.money(lastY, 0)}` }),
       svg('text', { x: 100, y: 572, text: fmt.dateLong(hist.dates[0]).toUpperCase() }), svg('text', { x: W - 130, y: 572, 'text-anchor': 'end', text: fmt.dateLong(hist.dates[n - 1]).toUpperCase() }),
       svg('text', { x: 100, y: 92, text: 'SAME SHARES HELD THE WHOLE TIME · AGAINST THE SAME MONEY IN THE S&P 500' }));
-    if (isNum(lastS)) L.since.append(svg('text', { x: xs(n - 1) + 10, y: ys(lastS) + (Math.abs(ys(lastS) - ys(lastY)) < 18 ? (lastS > lastY ? -14 : 22) : 5), 'font-size': 12, style: 'fill:#9fb0c8', text: `S&P 500 ${fmt.money(lastS, 0)}` }));
+    if (isNum(lastS)) L.since.append(svg('text', { x: xs(n - 1) + 10, y: ys(lastS) + (Math.abs(ys(lastS) - ys(lastY)) < 18 ? (lastS > lastY ? -14 : 22) : 5), 'font-size': 12, style: 'fill:rgba(237,230,214,.6)', text: `S&P 500 ${fmt.money(lastS, 0)}` }));
     L.since._paths = [pS, pY];
   }
   function drawSinceIn() {
@@ -561,9 +623,9 @@
     if (!ev.length) return;
     const d0 = new Date(today + 'T12:00:00').getTime(), d1 = new Date(ev[ev.length - 1].d + 'T12:00:00').getTime() + 864e5 * 3;
     const tx = (d) => 90 + ((new Date(d + 'T12:00:00').getTime() - d0) / (d1 - d0)) * (W - 180);
-    const COL = { econ: '#EDE6D6', earn: css('--mood-1'), div: '#2dd4bf' };
+    const COL = { econ: '#EDE6D6', earn: css('--mood-1'), div: '#6fcf9f' };
     L.next.append(svg('line', { x1: 90, x2: W - 90, y1: CY, y2: CY, stroke: css('--mood-2'), 'stroke-width': 2 }), svg('text', { x: 90, y: CY + 30, text: 'TODAY' }),
-      svg('text', { x: 90, y: 600, style: 'fill:#EDE6D6', text: '● ECONOMY' }), svg('text', { x: 200, y: 600, style: `fill:${COL.earn}`, text: '● EARNINGS' }), svg('text', { x: 320, y: 600, style: 'fill:#2dd4bf', text: '● DIVIDENDS' }));
+      svg('text', { x: 90, y: 600, style: 'fill:#EDE6D6', text: '● ECONOMY' }), svg('text', { x: 200, y: 600, style: `fill:${COL.earn}`, text: '● EARNINGS' }), svg('text', { x: 320, y: 600, style: 'fill:#6fcf9f', text: '● DIVIDENDS' }));
     const slots = {};
     ev.forEach((e) => {
       const x = tx(e.d), half = 34;
@@ -633,7 +695,7 @@
     swarm(valOf, PD.lim);
     const vals = members.map(valOf).filter(isNum), up = vals.filter((x) => x > 0).length, spy = d.chg.SPY ? d.chg.SPY[i] : null;
     L.tm.replaceChildren(svg('text', { class: 'big', x: CX, y: 44, 'text-anchor': 'middle', 'font-size': 26, text: `${fmt.weekday(day)}, ${fmt.date(day, { month: 'short', day: 'numeric', year: 'numeric' })}` }),
-      svg('text', { x: CX, y: 66, 'text-anchor': 'middle', 'font-size': 12.5, style: `fill:${spy >= 0 ? '#22d88a' : '#ff5f62'};font-weight:600`, text: `S&P 500 ${fmt.signedPct(spy)} · ${up} UP, ${vals.length - up} DOWN` }));
+      svg('text', { x: CX, y: 66, 'text-anchor': 'middle', 'font-size': 12.5, style: `fill:${spy >= 0 ? '#6fcf9f' : '#ee8a76'};font-weight:600`, text: `S&P 500 ${fmt.signedPct(spy)} · ${up} UP, ${vals.length - up} DOWN` }));
     if (tmUI) { tmUI.slider.value = String(i); tmUI.label.textContent = fmt.date(day); }
   }
   function tmPlay() {
@@ -769,7 +831,7 @@
       fg ? el('p', null, 'CNN’s Fear & Greed Index reads ', el('b', { text: String(Math.round(fg.score)) }), `, against ${Math.round(fg.previous[P.fg])} ${P.fgWord}` +
         (P.fg !== '1_month' ? ` and ${Math.round(fg.previous['1_month'])} a month ago` : '') + `. Its weakest part is ${fg.parts.slice().sort((x, y) => x.score - y.score)[0].name.toLowerCase()}.`) : null,
       fgAfter ? el('p', null, fgAfter) : null,
-      g['^VIX'] ? el('p', null, `The VIX, Wall Street’s fear gauge, is at ${fmt.num(g['^VIX'].price, 1)}. The background of this page moves faster when it is high.`) : null);
+      g['^VIX'] ? el('p', null, `The VIX, Wall Street’s fear gauge, is at ${fmt.num(g['^VIX'].price, 1)}.`) : null);
 
     if (v) {
       const dollars = k === '1d' ? v.day : v.rows.reduce((a, r) => a + (r.row && isNum(r.row[PD.key]) && isNum(r.value) ? r.value * (1 - 1 / (1 + r.row[PD.key] / 100)) : 0), 0);
@@ -932,20 +994,20 @@
   const term = el('section', { class: 'desk-term off', 'aria-label': 'Terminal' });
   document.body.append(term);
   const LAYOUTS = {
-    // an overview on top, then nine panels in three rows; everything else is one ADD away
-    MORNING: ['HEAT:4', 'NEWS:4', 'MOVE:4', 'SECT:4', 'MKT:4', 'FG:4', 'CAL:4', 'EARN:4', 'UVOL:4'],
-    PORTFOLIO: ['CHK:4', 'MIX:4', 'WHAT:4', 'WATCH:4', 'CAL:4', 'DVD:4', 'DEP:4', 'NEWS:4', 'EARN:4'],
-    MACRO: ['RATE:4', 'ECO:4', 'BRDT:4', 'FG:4', 'SECT:4', 'CAL:4', 'MKT:4', 'HILO:4', 'NEWS:4'],
+    // an overview on top, then twelve panels in four rows; everything else is one ADD away
+    MORNING: ['HEAT:4', 'NEWS:4', 'MOVE:4', 'IDX:4', 'SECT:4', 'FG:4', 'EARN:4', 'CAL:4', 'MKT:4', 'UVOL:4', 'INSC:4', 'ANR:4'],
+    PORTFOLIO: ['CHK:4', 'MIX:4', 'CORR:4', 'WHAT:4', 'WATCH:4', 'DVD:4', 'CAL:4', 'DEP:4', 'NEWS:4', 'EARN:4', 'IDX:4', 'INSC:4'],
+    MACRO: ['RATE:4', 'ECO:4', 'BRDT:4', 'FG:4', 'SECT:4', 'CAL:4', 'MKT:4', 'HILO:4', 'IDX:4', 'NEWS:4', 'EARN:4', 'ANR:4'],
   };
   const savedLayouts = () => { try { return JSON.parse(localStorage.getItem('pw.desk.layouts')) || {}; } catch (e) { return {}; } };
   const parseLay = (arr) => arr.map((x) => { const [c, w] = String(x).split(':'); return { c, w: +w || null }; }).filter((x) => PANELS[x.c]);
   const layOf = (name) => LAYOUTS[name] || savedLayouts()[name];
-  let open = (() => { try { const a = JSON.parse(localStorage.getItem('pw.desk.open3')); if (Array.isArray(a) && a.length) return parseLay(a); } catch (e) { /* first visit */ } return parseLay(LAYOUTS.MORNING); })();
-  let layoutName = localStorage.getItem('pw.desk.layout3') || 'MORNING';
+  let open = (() => { try { const a = JSON.parse(localStorage.getItem('pw.desk.open4')); if (Array.isArray(a) && a.length) return parseLay(a); } catch (e) { /* first visit */ } return parseLay(LAYOUTS.MORNING); })();
+  let layoutName = localStorage.getItem('pw.desk.layout4') || 'MORNING';
   let maxed = null, dragging = null, addMenu = null;
   const PANEL_PER = (() => { try { return JSON.parse(localStorage.getItem('pw.desk.per')) || {}; } catch (e) { return {}; } })();  // each panel's chosen period
   const openCodes = () => open.map((x) => x.c + (x.w ? ':' + x.w : ''));
-  const saveOpen = () => { localStorage.setItem('pw.desk.open3', JSON.stringify(openCodes())); localStorage.setItem('pw.desk.layout3', layoutName); };
+  const saveOpen = () => { localStorage.setItem('pw.desk.open4', JSON.stringify(openCodes())); localStorage.setItem('pw.desk.layout4', layoutName); };
   function toolbar() {
     const chip = (name) => el('button', { type: 'button', class: 'chip' + (name === layoutName ? ' on' : ''), onclick: () => useLayout(name), text: name });
     return el('div', { class: 'term-bar' }, Object.keys(LAYOUTS).map(chip), Object.keys(savedLayouts()).map(chip),

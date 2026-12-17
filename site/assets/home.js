@@ -776,9 +776,9 @@ PW.boot('portfolio.html', async (main) => {
     const snapshot = el('div', { class: 'glass' },
       el('h3', null, 'Market snapshot', el('span', { text: `${fmt.dateLong(S.asof)} close` })),
       quote('^GSPC'), quote('^IXIC', 'Nasdaq'), quote('^DJI'), quote('^RUT'), quote('^VIX', 'VIX (volatility)'), quote('^TNX', '10-year yield'), quote('BTC-USD'),
-      fg ? el('div', { class: 'fgmini' }, el('div', null, el('div', { class: 'small', style: { color: '#8fa1ba' }, text: 'Fear & Greed' }), el('b', { text: fmt.num(fg.score, 0) })),
+      fg ? el('div', { class: 'fgmini' }, el('div', null, el('div', { class: 'small', style: { color: 'var(--ink-3)' }, text: 'Fear & Greed' }), el('b', { text: fmt.num(fg.score, 0) })),
         el('div', { style: { flex: '1' } }, el('div', { class: 'fgbar' }, el('i', { style: { left: `calc(${Math.max(0, Math.min(100, fg.score))}% - 2px)` } })),
-          el('div', { class: 'small', style: { color: '#cbd5e1', marginTop: '8px', textTransform: 'capitalize' }, text: fg.rating }))) : null);
+          el('div', { class: 'small', style: { color: 'var(--ink-2)', marginTop: '8px', textTransform: 'capitalize' }, text: fg.rating }))) : null);
     const hero = el('section', { class: 'hero' }, el('div', { class: 'hero-in' },
       el('div', null,
         el('div', { class: 'eyebrow', text: 'Personal market terminal' }),

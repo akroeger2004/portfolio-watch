@@ -44,11 +44,11 @@ window.DESK_VIEWS = function (DK) {
     });
     return { list, n: peers.length };
   }
-  const GRADE_COLOR = { A: '#10b981', B: '#14b8a6', C: '#f59e0b', D: '#ef4444', F: '#b91c1c' };
+  const GRADE_COLOR = { A: '#3f9f74', B: '#5f9e86', C: '#b08a4e', D: '#c95b4a', F: '#9b3f33' };
   const gradeRow = (gr, sec) => el('div', { class: 'sv-grades' },
     el('div', { class: 'sv-sub', text: `Grades against ${gr.n} ${sec.toLowerCase()} companies` }),
     el('div', { class: 'gr-row' }, gr.list.map((x) => el('div', { class: 'gr', title: x.parts.map(([lab, p]) => `${lab}: better than ${Math.round(p)}% of peers`).join('\n') || 'Not enough data' },
-      el('b', { style: { background: GRADE_COLOR[x.l[0]] || '#4c5b72' }, text: x.l }), el('span', { text: x.name })))));
+      el('b', { style: { background: GRADE_COLOR[x.l[0]] || '#2C3341' }, text: x.l }), el('span', { text: x.name })))));
 
   function rangeBar(label, lo, hi, marks, note) {
     if (!(isNum(lo) && isNum(hi) && hi > lo)) return null;
@@ -182,7 +182,7 @@ window.DESK_VIEWS = function (DK) {
     items.forEach((x, i) => {
       if (!isNum(x.value)) return;
       const cx = 24 + i * step + step / 2, hgt = (Math.abs(x.value) / lim) * room, up = x.value >= 0;
-      const rect = svg('rect', { x: cx - bw / 2, y: up ? y0 - hgt : y0, width: bw, height: Math.max(1, hgt), rx: 3, fill: opts.color ? opts.color(x) : up ? '#22d88a' : '#ff5f62', opacity: '.9' });
+      const rect = svg('rect', { x: cx - bw / 2, y: up ? y0 - hgt : y0, width: bw, height: Math.max(1, hgt), rx: 3, fill: opts.color ? opts.color(x) : up ? '#6fcf9f' : '#ee8a76', opacity: '.9' });
       if (x.tip) {
         rect.addEventListener('pointermove', (e) => PW.tip(e, ...x.tip));
         rect.addEventListener('pointerleave', PW.untip);

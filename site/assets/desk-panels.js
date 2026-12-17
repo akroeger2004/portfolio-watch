@@ -3,7 +3,7 @@
    screener signals, the plain-English screen parser and the "desk says" readings, shared with desk.js. */
 window.DESK_PANELS = function (DK) {
   'use strict';
-  const { el, svg, fmt, isNum, S, M, fg, cal, ch, news, v, lt, isSample, hist, today, g, css, pos, short, heat, members, expo, SHORT, ago, link } = DK;
+  const { el, svg, fmt, isNum, S, M, fg, cal, ch, idx, news, v, lt, isSample, hist, today, g, css, pos, short, heat, members, expo, SHORT, ago, link } = DK;
   const go = (t, tab) => DK.openSecurity(t, tab);
   const inSec = (r) => !link.sec || (r && r.sec === link.sec);
   const tk = (t) => el('a', { class: 'tk', href: 'stock.html?t=' + encodeURIComponent(t), onclick: (e) => { e.preventDefault(); go(t); }, text: t });
@@ -593,12 +593,15 @@ window.DESK_PANELS = function (DK) {
     if (!list.length) return { say: 'No analyst changes recorded yet.', body: empty('A change appears once a company’s analyst numbers have been refreshed twice, so this fills in over a few nights.') };
     const word = (e) => (isNum(e.rec0) && isNum(e.rec1) && Math.abs(e.rec1 - e.rec0) >= 0.05 ? (e.rec1 < e.rec0 ? 'UPGRADE' : 'DOWNGRADE') : 'TARGET');
     const tgt = (e) => (isNum(e.tgt0) && isNum(e.tgt1) && e.tgt0 ? (e.tgt1 / e.tgt0 - 1) * 100 : null);
-    const ups = list.filter((e) => word(e) === 'UPGRADE').length, downs = list.filter((e) => word(e) === 'DOWNGRADE').length;
+    const ups = list.filter((e) => word(e) === 'UPGRADE').length, downs = list.filter((e) => word(e) === 'DOWNGRADE').length, tg = list.length - ups - downs;
+    const maxT = Math.max(5, ...list.map((e) => Math.abs(tgt(e) || 0)));
     return {
       say: el('span', null, `${list.length} recent changes: `, el('em', { text: `${ups} upgrades, ${downs} downgrades` }), '; the rest moved price targets.'),
-      body: el('div', null, list.map((e) => el('div', { class: 'an-row' }, tk(e.s), el('span', { class: 'w', text: fmt.date(e.d) }),
-        el('span', { class: word(e) === 'UPGRADE' ? 'pos' : word(e) === 'DOWNGRADE' ? 'neg' : 'zer', text: word(e) }),
-        el('span', { class: 'c ' + pos(tgt(e)), text: tgt(e) == null ? '' : 'target ' + fmt.signedPct(tgt(e), 0) })))),
+      body: el('div', null, el('div', { class: 'an-strip' }, el('i', { class: 'up', style: { flex: String(ups || 0.01) } }), el('i', { class: 'tg', style: { flex: String(tg || 0.01) } }), el('i', { class: 'down', style: { flex: String(downs || 0.01) } })),
+        el('div', { class: 'an-key' }, el('span', { class: 'k-up', text: `${ups} up` }), el('span', { class: 'k-tg', text: `${tg} target only` }), el('span', { class: 'k-down', text: `${downs} down` })),
+        list.map((e) => { const t = tgt(e), wd = word(e); return el('div', { class: 'an-row2' }, tk(e.s), el('span', { class: 'an-w ' + (wd === 'UPGRADE' ? 'pos' : wd === 'DOWNGRADE' ? 'neg' : 'zer'), text: wd === 'UPGRADE' ? '▲ UP' : wd === 'DOWNGRADE' ? '▼ DOWN' : '◆ TARGET' }),
+          el('div', { class: 'dv-track', title: t == null ? '' : `Target ${fmt.signedPct(t, 1)}` }, el('i', { class: 'mid' }), isNum(t) ? el('span', { class: t >= 0 ? 'up' : 'down', style: { [t >= 0 ? 'left' : 'right']: '50%', width: (Math.abs(t) / maxT) * 50 + '%' } }) : null),
+          el('span', { class: 'c ' + pos(t), text: t == null ? '' : fmt.signedPct(t, 0) }), el('span', { class: 'w', text: fmt.date(e.d) })); })),
     };
   }
 
@@ -795,6 +798,86 @@ window.DESK_PANELS = function (DK) {
       el('p', { class: 'pnl-note', text: 'Fractional shares at the last price; check your broker’s minimums and fees. The portfolio page has the full calculator.' })) };
   }
 
+  // ---------- what moved the index: a waterfall of the biggest contributors, in index points ----------
+  function pContrib() {
+    const spx = g['^GSPC'], w = (idx && idx.sp500) || {};
+    if (!spx || !Object.keys(w).length) return { say: 'Index weights are unavailable.', body: el('div') };
+    const prev = spx.price / (1 + spx.chg / 100), total = spx.price - prev;
+    const list = Object.entries(w).map(([s, wt]) => ({ s, wt, r: S.by[s] })).filter((x) => x.r && isNum(x.r.chg) && inSec(x.r)).map((x) => ({ ...x, pts: (x.wt / 100) * (x.r.chg / 100) * prev }));
+    const ups = list.filter((x) => x.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 5), downs = list.filter((x) => x.pts < 0).sort((a, b) => a.pts - b.pts).slice(0, 5);
+    const shown = ups.concat(downs), restPts = (link.sec ? list.reduce((a, x) => a + x.pts, 0) : total) - shown.reduce((a, x) => a + x.pts, 0);
+    const steps = [...shown.map((x) => ({ label: x.s, sub: fmt.signedPct(x.r.chg, 1), pts: x.pts, t: x.s })), { label: link.sec ? 'Rest' : 'Others', sub: '', pts: restPts, rest: true }];
+    let run = 0;
+    const rows = steps.map((x) => { const a = run; run += x.pts; return { ...x, a, b: run }; });
+    const lo = Math.min(0, ...rows.map((x) => Math.min(x.a, x.b))), hi = Math.max(0, ...rows.map((x) => Math.max(x.a, x.b))), span = hi - lo || 1;
+    const P = (x) => ((x - lo) / span) * 100;
+    const bar = (x, cls) => el('div', { class: 'wf-track' }, el('i', { class: 'wf-zero', style: { left: P(0) + '%' } }),
+      el('span', { class: 'wf-bar ' + cls, style: { left: P(Math.min(x.a, x.b)) + '%', width: Math.max(0.6, (Math.abs(x.b - x.a) / span) * 100) + '%' } }));
+    const top = ups[0], bot = downs[0];
+    return {
+      say: el('span', null, `The S&P 500 ${total >= 0 ? 'gained' : 'lost'} `, el('em', { text: `${fmt.num(Math.abs(total), 1)} points` }), top && bot ? `; ${top.s} added ${fmt.num(top.pts, 1)}, ${bot.s} took ${fmt.num(Math.abs(bot.pts), 1)}.` : '.'),
+      body: el('div', { class: 'wf' }, rows.map((x) => el('div', { class: 'wf-row' + (x.rest ? ' rest' : '') }, x.t ? tk(x.t) : el('span', { class: 'n', text: x.label }), bar(x, x.pts >= 0 ? 'up' : 'down'),
+        el('span', { class: 'c ' + pos(x.pts), text: (x.pts >= 0 ? '+' : '−') + fmt.num(Math.abs(x.pts), 1) }))),
+        el('div', { class: 'wf-row total' }, el('span', { class: 'n', text: link.sec ? secName(link.sec) : 'S&P 500' }), bar({ a: 0, b: run }, run >= 0 ? 'up' : 'down'), el('span', { class: 'c ' + pos(run), text: (run >= 0 ? '+' : '−') + fmt.num(Math.abs(run), 1) }))),
+    };
+  }
+
+  // ---------- how your holdings move together: correlations of daily returns over the past year ----------
+  let corrP = null;
+  function pCorr() {
+    const syms = v ? v.rows.filter((r) => isNum(r.value) && r.value > 0).slice(0, 10).map((r) => r.s) : members.slice().sort(byCap).slice(0, 8).map((r) => r.t);
+    const box = el('div', { class: 'corr' }, empty('Measuring a year of daily moves…'));
+    const sayEl = el('span', null, v ? `How ${isSample ? 'the sample’s' : 'your'} holdings move together.` : 'How the largest S&P 500 companies move together.');
+    const key = syms.join(',');
+    if (!corrP || corrP.key !== key) {
+      corrP = { key, p: Promise.all(syms.map((s) => PW.hist(s).catch(() => null))).then((hs) => {
+        const D = DK.D, n = D.length, start = Math.max(1, n - 252);
+        const ret = hs.map((h) => { const c = h && h.c, o = []; for (let i = start; i < n; i++) o.push(c && isNum(c[i]) && isNum(c[i - 1]) && c[i - 1] ? c[i] / c[i - 1] - 1 : null); return o; });
+        const corr = (a, b) => { const q = a.map((x, i) => [x, b[i]]).filter(([x, y]) => isNum(x) && isNum(y)); if (q.length < 40) return null; const mx = q.reduce((t, z) => t + z[0], 0) / q.length, my = q.reduce((t, z) => t + z[1], 0) / q.length; let c = 0, vx = 0, vy = 0; q.forEach(([x, y]) => { c += (x - mx) * (y - my); vx += (x - mx) ** 2; vy += (y - my) ** 2; }); return vx && vy ? c / Math.sqrt(vx * vy) : null; };
+        return syms.map((_, i) => syms.map((__, j) => (i === j ? 1 : corr(ret[i], ret[j]))));
+      }) };
+    }
+    corrP.p.then((m) => {
+      const pairs = [];
+      syms.forEach((a, i) => syms.forEach((b, j) => { if (j > i && isNum(m[i][j])) pairs.push([a, b, m[i][j]]); }));
+      pairs.sort((x, y) => y[2] - x[2]);
+      const avg = pairs.length ? pairs.reduce((t, x) => t + x[2], 0) / pairs.length : null;
+      if (pairs.length) sayEl.replaceChildren(el('em', { text: `${pairs[0][0]} and ${pairs[0][1]}` }), ` move most alike (${fmt.num(pairs[0][2], 2)}); the average pair is ${fmt.num(avg, 2)}.`);
+      const cell = (x, i, j) => {
+        const c = el('span', { class: 'cc' + (i === j ? ' self' : ''), style: { background: isNum(x) ? `rgba(237, 230, 214, ${(Math.max(0, x) * 0.85).toFixed(2)})` : 'transparent', color: isNum(x) && x > 0.55 ? '#0B0F17' : 'var(--dim)' }, text: i === j ? '' : !isNum(x) ? '' : Math.abs(x) < 0.05 ? '0' : x >= 0.95 ? '1' : (x < 0 ? '−' : '') + Math.abs(x).toFixed(1).replace(/^0/, '') });
+        if (i !== j) tipOn(c, () => [el('div', { class: 't-head', text: `${syms[i]} and ${syms[j]}` }), PW.tipRow('Correlation', isNum(x) ? fmt.num(x, 2) : '–'), el('div', { class: 't-note', text: '1 = always move together, 0 = unrelated' })]);
+        return c;
+      };
+      box.style.setProperty('--n', String(syms.length));
+      box.replaceChildren(el('span'), ...syms.map((s) => el('span', { class: 'ch', text: s })), ...syms.flatMap((s, i) => [el('span', { class: 'rh', text: s }), ...syms.map((_, j) => cell(m[i][j], i, j))]));
+    }).catch(() => box.replaceChildren(empty('Could not load the price histories.')));
+    return { say: sayEl, body: el('div', null, box, el('p', { class: 'pnl-note', text: 'Correlation of daily returns over the past year. Pairs near 1 rise and fall together, so they spread risk less than they seem to.' })) };
+  }
+
+  // ---------- insider cluster buys: several insiders buying the same stock within a month ----------
+  function pCluster() {
+    const body = el('div', null, empty('Loading insider trades…'));
+    const sayEl = el('span', null, 'Insider buys clustered in the past month.');
+    const fill = (d) => {
+      const from = PW.addDays(today, -30);
+      const buys = ((d && d.rows) || []).filter(([s, dd, , , kind]) => dd >= from && kind === 'Buy' && S.by[s] && inSec(S.by[s]));
+      const by = new Map();
+      buys.forEach(([s, dd, who, rel, , , val]) => { if (!by.has(s)) by.set(s, { s, who: new Set(), val: 0, days: [], rels: new Set() }); const x = by.get(s); x.who.add(who); x.val += val || 0; x.days.push(dd); x.rels.add(rel); });
+      const list = [...by.values()].filter((x) => x.who.size >= 2).sort((a, b) => b.who.size - a.who.size || b.val - a.val).slice(0, 8);
+      if (!list.length) { body.replaceChildren(empty('No stock had two or more insiders buying in the past month.')); sayEl.replaceChildren('No insider clusters this month.'); return; }
+      sayEl.replaceChildren(el('em', { text: `${list.length} cluster${list.length > 1 ? 's' : ''}` }), ` this month; ${list[0].s} had ${list[0].who.size} insiders buy ${money(list[0].val)}.`);
+      const X = (dd) => (Math.max(0, PW.daysBetween(from, dd)) / 30) * 100;
+      body.replaceChildren(...list.map((x) => {
+        const r = S.by[x.s];
+        return el('div', { class: 'cl-row' }, el('div', { class: 'cl-top' }, tk(x.s), el('span', { class: 'n', text: short(r.n) }), el('b', { text: `${x.who.size} insiders · ${money(x.val)}` })),
+          el('div', { class: 'cl-tl', title: 'Buys over the past 30 days' }, x.days.map((dd) => el('i', { style: { left: X(dd) + '%' }, title: fmt.date(dd) }))),
+          el('div', { class: 'cl-sub' }, el('span', { text: [...new Set([...x.rels].flatMap((q) => [/director/i.test(q) ? 'Director' : null, /officer|chief|president|cfo|ceo/i.test(q) ? 'Officer' : null, /10%|beneficial/i.test(q) ? '10% owner' : null]).filter(Boolean))].join(' · ') || 'Insiders' }), el('span', null, 'month ', chg(r.pm, 1))));
+      }));
+    };
+    if (insData) fill(insData); else PW.optional('insiders.json').then((d) => { insData = d; fill(d); });
+    return { say: sayEl, body };
+  }
+
   // ---------- the back of each panel: what it shows, how it is worked out, and one fact from history ----------
   const safe = (fn) => { try { return fn(); } catch (e) { return null; } };
   const BACK = {
@@ -832,6 +915,10 @@ window.DESK_PANELS = function (DK) {
     WHAT: { what: 'How your holdings might respond if the market, rates or oil moved.', how: 'Each holding’s measured sensitivity over the past year, added together. A rough guide, not a forecast.' },
     DEP: { what: 'How a new deposit would be split, and the mix afterwards.', how: 'Fractional shares at the last price.' },
     PORT: { what: 'Your value, today’s change, since you started and your biggest companies.', how: 'Your holdings, priced at the close; everything stays in this browser.' },
+    IDX: { what: 'Which companies added or subtracted the most points from the S&P 500 today, as a waterfall that sums to the index’s move.', how: 'Each company’s index weight (from State Street’s SPY holdings) times its move, in index points. “Other” is everyone else combined.',
+      fact: () => { const w = idx.sp500, top = Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 10); return `The ten heaviest companies (${top.slice(0, 3).map((x) => x[0]).join(', ')}…) carry ${fmt.pct(top.reduce((a, x) => a + x[1], 0), 0)} of the index’s weight.`; } },
+    CORR: { what: 'How closely each pair of holdings has moved together, day by day, over the past year.', how: 'The correlation of daily returns: 1 means they always moved together, 0 unrelated, below 0 opposite. Worked out in your browser from daily closes.' },
+    INSC: { what: 'Stocks where two or more different insiders bought shares on the open market in the past month.', how: 'SEC Form 4 open-market purchases, grouped by company. Each tick on the line is one purchase. Clusters are rarer than single buys.' },
   };
   DK.backOf = (c) => {
     const b = BACK[c];
@@ -868,5 +955,8 @@ window.DESK_PANELS = function (DK) {
     MIX: { t: 'Sector mix', w: 4, h: 3, about: 'Your sectors, counting ETFs, against the S&P 500', make: pMix },
     WHAT: { t: 'What if', w: 4, h: 3, about: 'Move the market, rates or oil and see your dollars change', make: pWhatIf },
     DEP: { t: 'Deposit planner', w: 4, h: 3, about: 'How much of each holding a new deposit buys, and the new mix', make: pDeposit },
+    IDX: { t: 'What moved the index', w: 4, h: 3, link: true, about: 'The companies that added or took the most S&P 500 points today', make: pContrib },
+    CORR: { t: 'Moving together', w: 4, h: 3, about: 'How closely your holdings have moved together over the past year', make: pCorr },
+    INSC: { t: 'Insider clusters', w: 4, h: 3, link: true, about: 'Stocks where several insiders bought in the past month', make: pCluster },
   };
 };

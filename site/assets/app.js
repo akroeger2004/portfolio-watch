@@ -624,7 +624,7 @@ const PW = (() => {
     if (!m) return '#fff';
     const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
     const L = 0.2126 * f(+m[1]) + 0.7152 * f(+m[2]) + 0.0722 * f(+m[3]);
-    return L > 0.2 ? '#04070d' : '#fff';
+    return L > 0.2 ? '#0B0F17' : '#EDE6D6';
   }
   function heat(v, limit) {
     const neg = css('--map-neg').split(',').map(Number), mid = css('--map-mid').split(',').map(Number), pos = css('--map-pos').split(',').map(Number);
