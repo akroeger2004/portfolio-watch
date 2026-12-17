@@ -65,10 +65,7 @@
   Object.assign(DK, window.DESK_VIEWS(DK));
   const PANELS = window.DESK_PANELS(DK);
 
-  // ---------- the living background ----------
-  const canvas = el('canvas', { id: 'flow', 'aria-hidden': 'true' });
-  document.body.prepend(canvas);
-  flowField(canvas);
+  // (no background particle field: like the home page, only the content moves)
 
   // ---------- status strip: clock, market hours (holidays included), and how fresh the prices are ----------
   const HOLIDAYS = { '2026-01-01': 'New Year’s Day', '2026-01-19': 'Martin Luther King Jr. Day', '2026-02-16': 'Presidents’ Day', '2026-04-03': 'Good Friday',
@@ -421,8 +418,8 @@
     const pathOf = (vals) => 'M' + vals.map((y, i) => `${xs(i).toFixed(1)} ${ys(isNum(y) ? y : now[i] || lo).toFixed(1)}`).join('L');
     L.rates.append(svg('text', { x: 110, y: 84, text: `TREASURY YIELD CURVE · TODAY vs ${per === 'ytd' ? 'JAN 1' : 'A MONTH AGO'}` }),
       svg('path', { d: pathOf(then), fill: 'none', stroke: 'rgba(255,255,255,.4)', 'stroke-width': 2, 'stroke-dasharray': '6 6' }));
-    const nowPath = svg('path', { d: pathOf(then), fill: 'none', stroke: '#ffb020', 'stroke-width': 3.5, 'stroke-linejoin': 'round' });
-    const marks = ids.map((_, i) => svg('circle', { cx: xs(i), cy: ys(isNum(then[i]) ? then[i] : now[i]), r: 5.5, fill: '#ffb020' }));
+    const nowPath = svg('path', { d: pathOf(then), fill: 'none', stroke: '#EDE6D6', 'stroke-width': 3.5, 'stroke-linejoin': 'round' });
+    const marks = ids.map((_, i) => svg('circle', { cx: xs(i), cy: ys(isNum(then[i]) ? then[i] : now[i]), r: 5.5, fill: '#EDE6D6' }));
     const labels = ids.map((_, i) => svg('text', { class: 'lab', x: xs(i), y: ys(now[i]) - 14, 'text-anchor': 'middle', 'font-size': 12, opacity: '0', text: isNum(now[i]) ? fmt.num(now[i], 2) + '%' : '' }));
     L.rates.append(nowPath, ...marks, ...labels);
     const t1 = performance.now(), dur = reduce ? 1 : 1300;
@@ -449,7 +446,7 @@
       svg('line', { x1: cx, y1: cy, x2: cx - R + 22, y2: cy, stroke: '#fff', 'stroke-width': 4, 'stroke-linecap': 'round' }));
     L.gauge.append(needle, svg('circle', { cx, cy, r: 8, fill: '#fff' }),
       svg('text', { class: 'big', x: cx, y: cy + 62, 'text-anchor': 'middle', 'font-size': 56, text: String(Math.round(fg.score)) }),
-      svg('text', { x: cx, y: cy + 88, 'text-anchor': 'middle', 'font-size': 13, style: 'fill:#ffcc66;letter-spacing:.12em', text: fg.rating.toUpperCase() }));
+      svg('text', { x: cx, y: cy + 88, 'text-anchor': 'middle', 'font-size': 13, style: 'fill:#D9D0BC;letter-spacing:.12em', text: fg.rating.toUpperCase() }));
     L.gauge._needle = needle;
     L.gauge._ang = (180 * fg.score) / 100;
     const hst = (fg.history || []).filter(([d]) => d >= PW.addDays(today, -365));
@@ -459,7 +456,7 @@
       let d = '';
       hst.forEach(([, x], i) => { d += (d ? 'L' : 'M') + (X0 + (i / (hst.length - 1)) * (X1 - X0)).toFixed(1) + ' ' + Y(x).toFixed(1); });
       L.gauge.append(svg('text', { x: X0, y: 478, text: 'FEAR & GREED · PAST YEAR' }), svg('text', { x: X1, y: 478, 'text-anchor': 'end', 'font-size': 10, text: 'GREED ▲  ▼ FEAR' }),
-        svg('path', { d, fill: 'none', stroke: '#ffcc66', 'stroke-width': 1.8 }), svg('circle', { cx: X1, cy: Y(fg.score), r: 4.5, fill: '#fff' }));
+        svg('path', { d, fill: 'none', stroke: '#D9D0BC', 'stroke-width': 1.8 }), svg('circle', { cx: X1, cy: Y(fg.score), r: 4.5, fill: '#fff' }));
     }
   }
   STATES.mood = dust;
@@ -533,8 +530,8 @@
     const pathOf = (arr) => { let d = ''; arr.forEach((y, i) => { if (isNum(y)) d += (d ? 'L' : 'M') + xs(i).toFixed(1) + ' ' + ys(y).toFixed(1); }); return d; };
     PW.niceTicks(lo, hi, 4).forEach((t) => L.since.append(svg('line', { class: 'axis', x1: 100, x2: W - 130, y1: ys(t), y2: ys(t), opacity: '.2' }), svg('text', { x: 92, y: ys(t) + 4, 'text-anchor': 'end', text: '$' + fmt.int(t) })));
     if (isNum(v.deposits) && v.deposits > lo && v.deposits < hi) {
-      L.since.append(svg('line', { x1: 100, x2: W - 130, y1: ys(v.deposits), y2: ys(v.deposits), stroke: '#ffb020', 'stroke-dasharray': '3 6', opacity: '.7' }),
-        svg('text', { x: W - 134, y: ys(v.deposits) - 7, 'text-anchor': 'end', 'font-size': 11, style: 'fill:#ffcc66', text: `DEPOSITED ${fmt.money(v.deposits, 0)}` }));
+      L.since.append(svg('line', { x1: 100, x2: W - 130, y1: ys(v.deposits), y2: ys(v.deposits), stroke: '#EDE6D6', 'stroke-dasharray': '3 6', opacity: '.7' }),
+        svg('text', { x: W - 134, y: ys(v.deposits) - 7, 'text-anchor': 'end', 'font-size': 11, style: 'fill:#D9D0BC', text: `DEPOSITED ${fmt.money(v.deposits, 0)}` }));
     }
     const pS = svg('path', { d: pathOf(spyv), fill: 'none', stroke: '#9fb0c8', 'stroke-width': 2, 'stroke-dasharray': '1 0' });
     const pY = svg('path', { d: pathOf(vals), fill: 'none', stroke: css('--mood-2'), 'stroke-width': 3, 'stroke-linejoin': 'round' });
@@ -565,9 +562,9 @@
     if (!ev.length) return;
     const d0 = new Date(today + 'T12:00:00').getTime(), d1 = new Date(ev[ev.length - 1].d + 'T12:00:00').getTime() + 864e5 * 3;
     const tx = (d) => 90 + ((new Date(d + 'T12:00:00').getTime() - d0) / (d1 - d0)) * (W - 180);
-    const COL = { econ: '#ffb020', earn: css('--mood-1'), div: '#2dd4bf' };
+    const COL = { econ: '#EDE6D6', earn: css('--mood-1'), div: '#2dd4bf' };
     L.next.append(svg('line', { x1: 90, x2: W - 90, y1: CY, y2: CY, stroke: css('--mood-2'), 'stroke-width': 2 }), svg('text', { x: 90, y: CY + 30, text: 'TODAY' }),
-      svg('text', { x: 90, y: 600, style: 'fill:#ffb020', text: '● ECONOMY' }), svg('text', { x: 200, y: 600, style: `fill:${COL.earn}`, text: '● EARNINGS' }), svg('text', { x: 320, y: 600, style: 'fill:#2dd4bf', text: '● DIVIDENDS' }));
+      svg('text', { x: 90, y: 600, style: 'fill:#EDE6D6', text: '● ECONOMY' }), svg('text', { x: 200, y: 600, style: `fill:${COL.earn}`, text: '● EARNINGS' }), svg('text', { x: 320, y: 600, style: 'fill:#2dd4bf', text: '● DIVIDENDS' }));
     const slots = {};
     ev.forEach((e) => {
       const x = tx(e.d), half = 34;
@@ -1266,41 +1263,4 @@
     px: v ? Object.fromEntries(v.rows.filter((r) => isNum(r.price)).map((r) => [r.s, r.price])) : {} }));
 
   setTimeout(() => { boot.classList.add('done'); setTimeout(() => boot.remove(), 500); }, Math.max(0, 700 - (Date.now() - t0)));
-
-  // ---------- the moving background: drift follows the market, speed follows the VIX ----------
-  function flowField(cv) {
-    const ctx = cv.getContext('2d');
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    let w = 0, h = 0;
-    const resize = () => { w = cv.width = innerWidth * dpr; h = cv.height = innerHeight * dpr; ctx.fillStyle = '#04070d'; ctx.fillRect(0, 0, w, h); };
-    resize();
-    addEventListener('resize', resize);
-    if (reduce) return;
-    const vix = g['^VIX'] ? g['^VIX'].price : 20;
-    const speed = (0.35 + Math.min(2.2, vix / 16)) * dpr;
-    const drift = (g['^GSPC'] && g['^GSPC'].chg < 0 ? 0.25 : -0.25) * dpr;
-    const cols = [css('--mood-1') || '#3b82f6', css('--mood-2') || '#06b6d4', '#ffb020'];
-    const N = innerWidth < 800 ? 90 : 230;
-    const parts = Array.from({ length: N }, () => ({ x: Math.random() * w, y: Math.random() * h, life: 100 + Math.random() * 300, c: Math.random() < 0.08 ? 2 : Math.random() < 0.5 ? 0 : 1 }));
-    let last = 0;
-    const frame = (time) => {
-      requestAnimationFrame(frame);
-      if (document.hidden || time - last < 30) return;
-      last = time;
-      ctx.fillStyle = 'rgba(4, 7, 13, 0.07)';
-      ctx.fillRect(0, 0, w, h);
-      for (const p of parts) {
-        const a = Math.sin(p.x * 0.0011 + time * 0.00004) * 2.2 + Math.cos(p.y * 0.0015 - time * 0.00003) * 2.2;
-        const nx = p.x + Math.cos(a) * speed, ny = p.y + Math.sin(a) * speed + drift;
-        ctx.strokeStyle = cols[p.c];
-        ctx.globalAlpha = p.c === 2 ? 0.35 : 0.22;
-        ctx.lineWidth = 1.2 * dpr;
-        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(nx, ny); ctx.stroke();
-        p.x = nx; p.y = ny; p.life--;
-        if (p.life < 0 || p.x < 0 || p.x > w || p.y < 0 || p.y > h) { p.x = Math.random() * w; p.y = Math.random() * h; p.life = 100 + Math.random() * 300; }
-      }
-      ctx.globalAlpha = 1;
-    };
-    requestAnimationFrame(frame);
-  }
 })();

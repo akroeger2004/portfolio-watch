@@ -363,8 +363,8 @@ window.DESK_PANELS = function (DK) {
     const X = (i) => 14 + (i / (now.length - 1)) * (Wc - 28), Y = (y) => Hc - 22 - ((y - lo) / (hi - lo)) * (Hc - 34);
     const path = (vals) => vals.map((y, i) => (isNum(y) ? `${X(i).toFixed(1)} ${Y(y).toFixed(1)}` : null)).filter(Boolean).join('L');
     s.append(svg('path', { d: 'M' + path(then), fill: 'none', stroke: 'rgba(255,255,255,.35)', 'stroke-width': 1.5, 'stroke-dasharray': '4 4' }),
-      svg('path', { d: 'M' + path(now), fill: 'none', stroke: '#ffb020', 'stroke-width': 2.2 }));
-    now.forEach((y, i) => { if (isNum(y)) s.append(svg('circle', { cx: X(i), cy: Y(y), r: 2.6, fill: '#ffb020' })); });
+      svg('path', { d: 'M' + path(now), fill: 'none', stroke: '#EDE6D6', 'stroke-width': 2.2 }));
+    now.forEach((y, i) => { if (isNum(y)) s.append(svg('circle', { cx: X(i), cy: Y(y), r: 2.6, fill: '#EDE6D6' })); });
     labels.forEach((l, i) => s.append(svg('text', { x: X(i), y: Hc - 6, 'text-anchor': 'middle', class: 'mc-l', text: l })));
     return s;
   }

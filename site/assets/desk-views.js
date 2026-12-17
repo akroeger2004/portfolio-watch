@@ -254,7 +254,7 @@ window.DESK_VIEWS = function (DK) {
     if (held && DK.yearlyIncome(held) > 0) said.push(`On ${isSample ? 'the sample’s' : 'your'} ${fmt.num(held.sh, 3)} shares that is about ${fmt.money(DK.yearlyIncome(held), 2)} a year.`);
     return pad(el('p', { class: 'sv-say', text: said.join(' ') }), list.length ? [el('div', { class: 'sv-sub', text: 'Payments per share' }),
       barsSvg(list.map(([ex, amt, pay]) => ({ label: fmt.date(ex, { month: 'short', year: '2-digit' }), value: amt, tip: [el('div', { class: 't-head', text: 'Ex-date ' + fmt.dateLong(ex) }), PW.tipRow('Amount', fmt.money(amt, 4)), PW.tipRow('Paid', pay ? fmt.dateLong(pay) : '–')] })),
-        { fmt: (x) => fmt.money(x, x < 1 ? 3 : 2), color: () => '#ffb020', h: 170 })] : el('p', { class: 'pnl-note', text: 'No payment history on file.' }));
+        { fmt: (x) => fmt.money(x, x < 1 ? 3 : 2), color: () => '#EDE6D6', h: 170 })] : el('p', { class: 'pnl-note', text: 'No payment history on file.' }));
   }
 
   function tPeers({ r, t }) {
@@ -343,7 +343,7 @@ window.DESK_VIEWS = function (DK) {
   async function openCompare(list) {
     const ts = [...new Set(list)].filter((t) => S.by[t]).slice(0, 6);
     if (ts.length < 2) { DK.message('Give two to six tickers, like AAPL VS MSFT.'); return; }
-    const rows = ts.map((t) => S.by[t]), color = (i) => css(`--c${i + 1}`) || ['#ffb020', '#22d3ee', '#a78bfa', '#34d399', '#f472b6', '#60a5fa'][i];
+    const rows = ts.map((t) => S.by[t]), color = (i) => css(`--c${i + 1}`) || ['#EDE6D6', '#22d3ee', '#a78bfa', '#34d399', '#f472b6', '#60a5fa'][i];
     const chartBox = el('div', { class: 'sv-chart' }), periods = el('div', { class: 'sv-periods' }), verdict = el('p', { class: 'sv-say' }, 'Loading prices…');
     const M = [['Price', (r) => '$' + fmt.price(r.price)], ['Today', (r) => fmt.signedPct(r.chg)], ['YTD', (r) => fmt.signedPct(r.pytd, 1)], ['1 year', (r) => fmt.signedPct(r.py, 1)],
       ['Market value', (r) => fmt.big(r.type === 'etf' ? r.aum || r.mcap : r.mcap, true)], ['Forward P/E', (r) => fmt.num(r.fpe, 1)], ['Sales growth', (r) => fmt.signedPct(r.revg, 0)],
