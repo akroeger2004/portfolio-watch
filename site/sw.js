@@ -2,7 +2,7 @@
    Pages, styles and scripts: network first, cache as fallback. Data files: network first; when
    offline the last copy is served from the cache with an X-Served-From: cache header so the page
    can say so. Third-party content (TradingView, claude.ai) is never cached. */
-const CACHE = 'portfolio-watch-v12';
+const CACHE = 'portfolio-watch-v13';
 const SHELL = ['./', 'index.html', 'portfolio.html', 'brief.html', 'screener.html', 'map.html', 'market.html', 'calendar.html', 'insiders.html',
   'compare.html', 'stock.html', 'manifest.webmanifest', 'assets/style.css', 'assets/app.js', 'assets/pf.js', 'assets/home.js',
   'assets/screener.js', 'assets/map.js', 'assets/market.js', 'assets/calendar.js', 'assets/insiders.js',
