@@ -372,29 +372,41 @@ window.DESK_FULL = function (DK) {
     return { say: small.say, body: el('div', null, grid(el('div', { class: 'fx-wi' }, small.body), host), tbl) };
   }
 
-  // ---------- deposit planner: the full calculator ----------
+  // ---------- deposit planner: everything a deposit changes ----------
   function fDeposit() {
-    if (!v) return needV('the deposit planner');
+    if (!v) return needV('what a deposit does');
     const sayEl = el('span'), out = el('div');
+    const yieldOf = (row) => (row ? (row.type === 'etf' ? row.yld : row.divy) : null);
     const draw = () => {
-      const dp = H.dep, vol = hist && isNum(hist.vol) ? hist.vol : 15;
-      const pr = H.project({ start: v.total, amt: dp.amt, freq: dp.freq, years: dp.years, ret: dp.ret, vol });
-      const alt = [Math.max(0, dp.ret - 3), dp.ret + 3].map((r) => H.project({ start: v.total, amt: dp.amt, freq: dp.freq, years: dp.years, ret: r, vol }));
-      const end = pr[pr.length - 1], { rows, ok } = H.splitDeposit(dp.amt), perYear = (H.FREQ[dp.freq][1] || 0) * dp.amt;
-      sayEl.replaceChildren(!ok ? 'Pick a ticker or type a split like VOO 60, QQQM 40.' : el('span', null, `Adding ${fmt.money(dp.amt, 0)} ${dp.freq === 'once' ? 'once' : H.FREQ[dp.freq][0].toLowerCase()} (${fmt.money(perYear, 0)} a year) for ${dp.years} years at ${fmt.num(dp.ret, 1)}% grows ${fmt.money(v.total, 0)} to about `, el('em', { text: fmt.money(end.v, 0) }), `; you would have put in ${fmt.money(end.c, 0)}.`));
-      const invested = rows.reduce((a, r) => a + r.value, 0) + dp.amt;
+      const dp = H.dep, x = H.splitDeposit(dp.amt);
+      if (!x.ok) { sayEl.replaceChildren(dp.mode === 'one' ? 'Type a ticker to see the new weights.' : 'Type tickers and percentages, e.g. VOO 60, QQQM 40.'); out.replaceChildren(); return; }
+      const rows = x.rows.filter((r) => r.value > 0 || r.buy > 0);
+      const inc0 = v.rows.reduce((a, r) => a + DK.yearlyIncome(r), 0), inc1 = inc0 + rows.reduce((a, r) => a + (r.buy * (yieldOf(r.row) || 0)) / 100, 0);
+      const beta = (key) => rows.reduce((a, r) => a + (isNum(r.row && r.row.beta) ? r.row.beta : 1) * (key === 0 ? r.value : r.value + r.buy), 0) / (key === 0 ? x.before : x.after);
+      const top0 = rows.slice().sort((a, b) => b.w0 - a.w0)[0], top1 = rows.slice().sort((a, b) => b.w1 - a.w1)[0];
+      const moved = rows.slice().sort((a, b) => Math.abs(b.dw) - Math.abs(a.dw))[0];
+      sayEl.replaceChildren(`Depositing ${fmt.money(dp.amt, 0)} (${H.SPLIT[dp.mode].toLowerCase()}) takes ${isSample ? 'the sample' : 'you'} from ${fmt.money(x.before, 0)} to `, el('em', { text: fmt.money(x.after, 0) }),
+        moved && Math.abs(moved.dw) >= 0.05 ? `. ${moved.s} changes most: ${fmt.pct(moved.w0, 1)} → ${fmt.pct(moved.w1, 1)}.` : '. Your weights barely change.');
+      const arrow = (a, b, f) => `${f(a)} → ${f(b)}`;
+      const secs = new Map();
+      rows.forEach((r) => { const k = r.row && r.row.type === 'etf' ? 'Funds (ETFs)' : (r.row && r.row.sec) || 'Other'; const q = secs.get(k) || { k, a: 0, b: 0 }; q.a += r.value; q.b += r.value + r.buy; secs.set(k, q); });
+      if (v.cash > 0) secs.set('Cash', { k: 'Cash', a: v.cash, b: v.cash });
+      const secRows = [...secs.values()].map((q) => ({ s: q.k, w0: (q.a / x.before) * 100, w1: (q.b / x.after) * 100 })).map((q) => ({ ...q, dw: q.w1 - q.w0 })).sort((a, b) => b.w1 - a.w1);
+      const max = Math.max(...rows.map((r) => Math.max(r.w0, r.w1)), 1), smax = Math.max(...secRows.map((r) => Math.max(r.w0, r.w1)), 1);
+      const sh = new Map(v.rows.map((r) => [r.s, r.sh]));
       out.replaceChildren(
-        stats([['Ends at', fmt.money(end.v, 0)], ['You put in', fmt.money(end.c, 0)], ['Growth', fmt.money(end.v - end.c, 0), 'pos'], [`At ${fmt.num(Math.max(0, dp.ret - 3), 1)}%`, fmt.money(alt[0][alt[0].length - 1].v, 0)], [`At ${fmt.num(dp.ret + 3, 1)}%`, fmt.money(alt[1][alt[1].length - 1].v, 0)],
-          ['Rough range', `${fmt.money(end.lo, 0)} – ${fmt.money(end.hi, 0)}`]]),
-        grid(block('THE PROJECTION', chartBox({ x: pr.map((p) => p.y), xFmt: (x) => 'Year ' + x, tipHead: (x) => `Year ${x}`, series: [{ name: 'Value', values: pr.map((p) => p.v), color: IV }, { name: 'Money put in', values: pr.map((p) => p.c), color: DIM, dash: '5 4' },
-          { name: `At ${fmt.num(dp.ret + 3, 1)}%`, values: alt[1].map((p) => p.v), color: 'rgba(111,207,159,.6)', width: 1.2 }, { name: `At ${fmt.num(Math.max(0, dp.ret - 3), 1)}%`, values: alt[0].map((p) => p.v), color: 'rgba(238,138,118,.6)', width: 1.2 }], yFmt: (y) => fmt.money(y, 0), tipFmt: (y) => fmt.money(y, 0) }, 280)),
-          block('EACH DEPOSIT BUYS', T([C('s', 'Holding', (r) => tk(r.s)), C('buy', 'Buy', (r) => (r.buy ? fmt.money(r.buy, 2) : '–'), { num: true }), C('sh', 'Shares', (r) => (r.buy ? fmt.num(r.buy / r.price, 4) : '–'), { num: true, sort: (r) => r.buy / r.price }),
-            C('w0', 'Weight now', (r) => (r.fresh ? 'new' : fmt.pct((r.value / v.total) * 100, 1)), { num: true, sort: (r) => r.value }), C('w1', 'After one deposit', (r) => fmt.pct(((r.value + r.buy) / invested) * 100, 1), { num: true, sort: (r) => r.value + r.buy })], rows.filter((r) => r.buy > 0 || r.value > 0), { sort: 'buy', maxHeight: '320px' }))),
-        block('YEAR BY YEAR', T([C('y', 'Year', (r) => String(r.y), { num: true }), C('c', 'Put in so far', (r) => fmt.money(r.c, 0), { num: true }), C('v', 'Value', (r) => fmt.money(r.v, 0), { num: true }), C('g', 'Growth', (r) => fmt.money(r.v - r.c, 0), { num: true, sort: (r) => r.v - r.c }),
-          C('r', 'Rough range', (r) => `${fmt.money(r.lo, 0)} – ${fmt.money(r.hi, 0)}`, { nosort: true })], pr.slice(1), { maxHeight: '320px' })),
-        el('p', { class: 'pnl-note', text: `Assumes a steady ${fmt.num(dp.ret, 1)}% a year with deposits spread evenly through each year. The rough range widens with time by the portfolio’s past volatility (${fmt.num(vol, 1)}% a year). Real returns vary from year to year; this is arithmetic, not a forecast or advice. Fractional shares at the last price.` }));
+        stats([['Total', arrow(x.before, x.after, (q) => fmt.money(q, 0))], ['Largest holding', `${top0.s} ${fmt.pct(top0.w0, 1)} → ${top1.s} ${fmt.pct(top1.w1, 1)}`], ['Cash share', arrow(x.cash0, x.cash1, (q) => fmt.pct(q, 1))],
+          ['Dividend yield', arrow((inc0 / x.before) * 100, (inc1 / x.after) * 100, (q) => fmt.pct(q, 2))], ['Yearly dividends', arrow(inc0, inc1, (q) => fmt.money(q, 0))], ['Beta', arrow(beta(0), beta(1), (q) => fmt.num(q, 2)), null]]),
+        grid(block('WEIGHTS · NOW (FAINT) AND AFTER (BRIGHT)', el('div', { class: 'dw-list' }, el('div', { class: 'dw-row dw-h' }, el('span', { text: 'HOLDING' }), el('span', { text: 'WEIGHT' }), el('span'), el('span', { text: 'PTS' }), el('span', { text: 'BUYS' })), rows.slice().sort((a, b) => b.w1 - a.w1).map((r) => H.weightRow(r, max)))),
+          block('BY SECTOR · FUNDS COUNTED AS FUNDS', el('div', { class: 'dw-list' }, secRows.map((r) => H.weightRow({ ...r, buy: 0 }, smax, true))), el('p', { class: 'pnl-note', text: 'Grouped by each holding’s own sector; the Sector mix panel looks inside your ETFs.' }))),
+        block('THE ORDER', T([C('s', 'Holding', (r) => tk(r.s)), C('price', 'Price', (r) => fmt.price(r.price), { num: true }), C('sh', 'Shares now', (r) => (sh.has(r.s) ? fmt.num(sh.get(r.s), 3) : '–'), { num: true, sort: (r) => sh.get(r.s) || 0 }),
+          C('buy', 'Buy', (r) => (r.buy > 0 ? fmt.money(r.buy, 2) : '–'), { num: true }), C('nsh', 'Shares to buy', (r) => (r.buy > 0 ? fmt.num(r.buy / r.price, 4) : '–'), { num: true, sort: (r) => r.buy / r.price }),
+          C('value', 'Value now', (r) => fmt.money(r.value, 0), { num: true }), C('va', 'Value after', (r) => fmt.money(r.value + r.buy, 0), { num: true, sort: (r) => r.value + r.buy }),
+          C('w0', 'Weight now', (r) => (r.fresh ? 'new' : fmt.pct(r.w0, 2)), { num: true }), C('w1', 'Weight after', (r) => fmt.pct(r.w1, 2), { num: true }),
+          C('dw', 'Change', (r) => el('span', { class: Math.abs(r.dw) < 0.005 ? 'zer' : r.dw > 0 ? 'pos' : 'neg', text: `${r.dw >= 0 ? '+' : '−'}${fmt.num(Math.abs(r.dw), 2)} pts` }), { num: true })], rows, { sort: 'buy', maxHeight: 'none' })),
+        el('p', { class: 'pnl-note', text: 'Fractional shares at the last close; check your broker’s minimums and fees. Weights are shares of the whole portfolio, cash included. Dividend yield uses each holding’s current yield; beta uses each holding’s five-year beta (1 where unknown).' }));
     };
-    return { say: sayEl, body: el('div', null, H.depControls(draw, true), out) };
+    return { say: sayEl, body: el('div', null, H.depControls(draw), out) };
   }
 
   // ---------- what moved the index, correlations, insider clusters ----------

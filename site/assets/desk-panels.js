@@ -766,76 +766,66 @@ window.DESK_PANELS = function (DK) {
         el('p', { class: 'pnl-note', text: 'Each holding responds by its past year’s sensitivity to each factor; effects are added, so treat combinations as a rough guide.' })),
     };
   }
-  // ---------- deposit planner: how much, how often, for how long, split how ----------
-  const dep = { amt: 500, freq: 'month', years: 10, mode: 'mix', t: '', custom: 'VOO 60, QQQM 40', ret: 7, vol: null };
-  const FREQ = { once: ['One time', 0], week: ['Weekly', 52], '2week': ['Every 2 weeks', 26], month: ['Monthly', 12], quarter: ['Quarterly', 4] };
-  const SPLIT = { mix: 'Keep my mix', equal: 'Equal across holdings', one: 'All into one ticker', custom: 'My own split' };
-  const parseSplit = (txt) => [...String(txt || '').toUpperCase().matchAll(/([A-Z][A-Z.\-]{0,6})\s*[:=]?\s*(\d+(?:\.\d+)?)\s*%?/g)].map((m) => [m[1], +m[2]]).filter(([s, w]) => w > 0);
-  function splitDeposit(amount) {  // how one deposit is divided among holdings
-    const rows = v.rows.filter((r) => isNum(r.value) && isNum(r.price) && r.price > 0).map((r) => ({ s: r.s, price: r.price, value: r.value, buy: 0 }));
-    const add = (s, x) => { let r = rows.find((q) => q.s === s); if (!r) { if (!S.by[s]) return false; r = { s, price: S.by[s].price, value: 0, buy: 0, fresh: true }; rows.push(r); } r.buy += x; return true; };
+  // ---------- deposit planner: what a deposit does to your weights ----------
+  const dep = { amt: 500, mode: 'mix', t: '', custom: 'VOO 60, QQQM 40' };
+  const SPLIT = { mix: 'Keep my mix', balance: 'Top up smallest', one: 'All into one ticker', custom: 'My own split' };
+  const parseSplit = (txt) => [...String(txt || '').toUpperCase().matchAll(/([A-Z][A-Z.\-]{0,6})\s*[:=]?\s*(\d+(?:\.\d+)?)\s*%?/g)].map((m) => [m[1], +m[2]]).filter(([, w]) => w > 0);
+  function splitDeposit(amount) {  // how one deposit is divided, and every holding's weight before and after
+    const rows = v.rows.filter((r) => isNum(r.value) && isNum(r.price) && r.price > 0).map((r) => ({ s: r.s, price: r.price, value: r.value, buy: 0, row: r.row }));
+    const add = (s, x) => { let r = rows.find((q) => q.s === s); if (!r) { if (!S.by[s]) return false; r = { s, price: S.by[s].price, value: 0, buy: 0, fresh: true, row: S.by[s] }; rows.push(r); } r.buy += x; return true; };
     const invested = rows.reduce((a, r) => a + r.value, 0);
     let ok = true;
     if (dep.mode === 'mix') rows.forEach((r) => { r.buy = invested ? (amount * r.value) / invested : 0; });
-    else if (dep.mode === 'equal') rows.forEach((r) => { r.buy = amount / (rows.length || 1); });
-    else if (dep.mode === 'one') ok = add(dep.t, amount);
+    else if (dep.mode === 'balance') {  // raise the smallest positions toward an even level, smallest first
+      const vals = rows.map((r) => r.value).sort((a, b) => a - b);
+      let level = vals[0] || 0, left = amount;
+      for (let i = 0; i < vals.length && left > 0; i++) {
+        const next = i + 1 < vals.length ? vals[i + 1] : Infinity, need = (next - level) * (i + 1);
+        if (need >= left) { level += left / (i + 1); left = 0; } else { left -= need; level = next; }
+      }
+      rows.forEach((r) => { r.buy = Math.max(0, level - r.value); });
+    } else if (dep.mode === 'one') ok = add(dep.t, amount);
     else { const parts = parseSplit(dep.custom), tot = parts.reduce((a, q) => a + q[1], 0); if (!parts.length) ok = false; else parts.forEach(([s, w]) => { if (!add(s, (amount * w) / tot)) ok = false; }); }
-    return { rows, ok };
+    const before = v.total, after = v.total + (ok ? amount : 0);
+    rows.forEach((r) => { r.w0 = (r.value / before) * 100; r.w1 = ((r.value + (ok ? r.buy : 0)) / after) * 100; r.dw = r.w1 - r.w0; });
+    return { rows, ok, before, after, cash0: (v.cash / before) * 100, cash1: (v.cash / after) * 100 };
   }
-  function project(o) {  // month by month: growth at a steady yearly rate, plus each deposit; a rough one-standard-deviation range
-    const per = FREQ[o.freq][1], mr = Math.pow(1 + o.ret / 100, 1 / 12) - 1, sd = (o.vol || 15) / 100;
-    let V = o.start + (per ? 0 : o.amt), C = V;
-    const out = [{ y: 0, v: V, c: C, lo: V, hi: V }];
-    for (let m = 1; m <= o.years * 12; m++) {
-      const d = per ? (o.amt * per) / 12 : 0;
-      V = V * (1 + mr) + d; C += d;
-      if (m % 12 === 0) { const y = m / 12, w = Math.exp(sd * Math.sqrt(y)); out.push({ y, v: V, c: C, lo: V / w, hi: V * w }); }
-    }
-    return out;
-  }
-  function depControls(onChange, full) {
+  function depControls(onChange) {
     const amt = el('input', { type: 'number', min: '1', step: '50', value: String(dep.amt), 'aria-label': 'Deposit amount in dollars', class: 'dep-in' });
-    const freq = el('select', { class: 'dep-in', 'aria-label': 'How often' }, Object.entries(FREQ).map(([k, [lab]]) => el('option', { value: k, text: lab })));
     const mode = el('select', { class: 'dep-in', 'aria-label': 'How to split it' }, Object.entries(SPLIT).map(([k, lab]) => el('option', { value: k, text: lab })));
-    const tick = el('input', { type: 'text', placeholder: 'Ticker, e.g. VOO', value: dep.t, 'aria-label': 'Ticker to buy', class: 'dep-in dep-t' });
-    const custom = el('input', { type: 'text', value: dep.custom, 'aria-label': 'Your split, e.g. VOO 60, QQQM 40', class: 'dep-in dep-c' });
-    const xl = el('label', { class: 'dep-x' }, el('span', { text: 'SPLIT BY %' }), tick, custom);
-    const years = el('input', { type: 'range', min: '1', max: '40', step: '1', value: String(dep.years), 'aria-label': 'Years' });
-    const yl = el('b', { class: 'dep-yl' });
-    const ret = el('input', { type: 'range', min: '0', max: '12', step: '0.5', value: String(dep.ret), 'aria-label': 'Yearly return' });
-    const rl = el('b', { class: 'dep-yl' });
-    freq.value = dep.freq; mode.value = dep.mode;
+    const tick = el('input', { type: 'text', placeholder: 'Ticker, e.g. VOO', value: dep.t, 'aria-label': 'Ticker to buy', class: 'dep-in' });
+    const custom = el('input', { type: 'text', value: dep.custom, 'aria-label': 'Your split, e.g. VOO 60, QQQM 40', class: 'dep-in' });
+    const xl = el('label', { class: 'dep-x' }, el('span'), tick, custom);
+    mode.value = dep.mode;
     const sync = () => {
-      dep.amt = Math.max(0, +amt.value || 0); dep.freq = freq.value; dep.mode = mode.value; dep.t = tick.value.trim().toUpperCase(); dep.custom = custom.value; dep.years = +years.value; dep.ret = +ret.value;
+      dep.amt = Math.max(0, +amt.value || 0); dep.mode = mode.value; dep.t = tick.value.trim().toUpperCase(); dep.custom = custom.value;
       tick.style.display = dep.mode === 'one' ? '' : 'none'; custom.style.display = dep.mode === 'custom' ? '' : 'none';
       xl.style.display = dep.mode === 'one' || dep.mode === 'custom' ? '' : 'none'; xl.firstChild.textContent = dep.mode === 'one' ? 'TICKER' : 'SPLIT BY %';
-      yl.textContent = `${dep.years} yr`; rl.textContent = `${fmt.num(dep.ret, 1)}%`;
       onChange();
     };
-    [amt, freq, mode, tick, custom, years, ret].forEach((x) => x.addEventListener('input', sync));
-    const node = el('div', { class: 'dep-ctl2' }, el('label', null, el('span', { text: 'AMOUNT' }), el('div', { class: 'dep-amt' }, el('i', { text: '$' }), amt)), el('label', null, el('span', { text: 'HOW OFTEN' }), freq),
-      el('label', null, el('span', { text: 'SPLIT' }), mode), xl,
-      el('label', { class: 'dep-r' }, el('span', { text: 'FOR' }), years, yl), full ? el('label', { class: 'dep-r' }, el('span', { text: 'YEARLY RETURN' }), ret, rl) : null);
+    [amt, mode, tick, custom].forEach((x) => x.addEventListener('input', sync));
     requestAnimationFrame(sync);
-    return node;
+    return el('div', { class: 'dep-ctl2' }, el('label', null, el('span', { text: 'DEPOSIT' }), el('div', { class: 'dep-amt' }, el('i', { text: '$' }), amt)), el('label', null, el('span', { text: 'SPLIT' }), mode), xl);
+  }
+  function weightRow(r, max, label) {  // weight now (faint) against after (bright), with the change
+    return el('div', { class: 'dw-row' + (label ? ' dw-lab' : '') }, label ? el('span', { class: 'dw-n', title: r.s, text: r.s }) : tk(r.s), el('div', { class: 'dw-bars', title: `${fmt.pct(r.w0, 1)} now, ${fmt.pct(r.w1, 1)} after` },
+      el('i', { class: 'now', style: { width: (r.w0 / max) * 100 + '%' } }), el('i', { class: 'aft', style: { width: (r.w1 / max) * 100 + '%' } })),
+      el('span', { class: 'dw-w', text: `${r.fresh ? 'new' : fmt.pct(r.w0, 1)} → ${fmt.pct(r.w1, 1)}` }),
+      el('span', { class: 'dw-d ' + (Math.abs(r.dw) < 0.05 ? 'zer' : r.dw > 0 ? 'pos' : 'neg'), text: `${r.dw >= 0 ? '+' : '−'}${fmt.num(Math.abs(r.dw), 1)}` }),
+      el('span', { class: 'dw-b', text: r.buy > 0 ? fmt.money(r.buy, 0) : '' }));
   }
   function pDeposit() {
-    if (!v) return { say: 'Load a portfolio to plan deposits.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
-    const sayEl = el('span'), chart = el('div', { class: 'dep-proj' }), buys = el('div');
+    if (!v) return { say: 'Load a portfolio to see what a deposit does to it.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
+    const sayEl = el('span'), list = el('div');
     const draw = () => {
-      const pr = project({ start: v.total, amt: dep.amt, freq: dep.freq, years: dep.years, ret: dep.ret, vol: hist && hist.vol });
-      const end = pr[pr.length - 1], { rows, ok } = splitDeposit(dep.amt);
-      sayEl.replaceChildren(!ok ? (dep.mode === 'one' ? 'Type a ticker to see the split.' : 'Type tickers and percentages, e.g. VOO 60, QQQM 40.')
-        : el('span', null, `${fmt.money(dep.amt, 0)} ${dep.freq === 'once' ? 'once' : FREQ[dep.freq][0].toLowerCase()} for ${dep.years} years at ${fmt.num(dep.ret, 1)}% a year: about `, el('em', { text: fmt.money(end.v, 0) }), ` (you put in ${fmt.money(end.c, 0)}).`));
-      const max = Math.max(...pr.map((x) => x.v)), Wc = 300, Hc = 74, X = (i) => (i / (pr.length - 1 || 1)) * Wc, Y = (x) => Hc - 2 - (x / max) * (Hc - 6);
-      chart.replaceChildren(svg('svg', { viewBox: `0 0 ${Wc} ${Hc}`, preserveAspectRatio: 'none', class: 'dep-svg' },
-        svg('path', { d: 'M0 ' + Hc + pr.map((x, i) => `L${X(i).toFixed(1)} ${Y(x.v).toFixed(1)}`).join('') + `L${Wc} ${Hc}Z`, class: 'dp-v' }),
-        svg('path', { d: 'M0 ' + Hc + pr.map((x, i) => `L${X(i).toFixed(1)} ${Y(x.c).toFixed(1)}`).join('') + `L${Wc} ${Hc}Z`, class: 'dp-c' })),
-        el('div', { class: 'dep-leg' }, el('span', { class: 'v', text: 'growth' }), el('span', { class: 'c', text: 'money put in' }), el('span', { text: `year ${dep.years}` })));
-      buys.replaceChildren(sub('Each deposit buys'), ...rows.filter((r) => r.buy > 0).sort((a, b) => b.buy - a.buy).slice(0, 6).map((r) => el('div', { class: 'dep-row' }, tk(r.s), el('span', { text: fmt.money(r.buy, 0) }),
-        el('span', { text: fmt.num(r.buy / r.price, 3) + ' sh' }), el('span', { class: r.fresh ? 'pos' : '', text: r.fresh ? 'new' : fmt.pct((r.value / v.total) * 100, 1) }))));
+      const x = splitDeposit(dep.amt);
+      if (!x.ok) { sayEl.replaceChildren(dep.mode === 'one' ? 'Type a ticker to see the new weights.' : 'Type tickers and percentages, e.g. VOO 60, QQQM 40.'); list.replaceChildren(); return; }
+      const big = x.rows.slice().sort((a, b) => Math.abs(b.dw) - Math.abs(a.dw))[0];
+      sayEl.replaceChildren(`${fmt.money(dep.amt, 0)} takes ${isSample ? 'the sample' : 'you'} to `, el('em', { text: fmt.money(x.after, 0) }), big && Math.abs(big.dw) >= 0.05 ? `; ${big.s} moves most (${fmt.pct(big.w0, 1)} → ${fmt.pct(big.w1, 1)}).` : '; your weights barely change.');
+      const rows = x.rows.filter((r) => r.value > 0 || r.buy > 0).sort((a, b) => b.w1 - a.w1), max = Math.max(...rows.map((r) => Math.max(r.w0, r.w1)), 1);
+      list.replaceChildren(el('div', { class: 'dw-row dw-h' }, el('span', { text: 'HOLDING' }), el('span', { text: 'WEIGHT NOW → AFTER' }), el('span'), el('span', { text: 'PTS' }), el('span', { text: 'BUYS' })), ...rows.map((r) => weightRow(r, max)));
     };
-    return { say: sayEl, body: el('div', null, depControls(draw, false), chart, buys, el('p', { class: 'pnl-note', text: 'A steady yearly return is a simplification; real returns vary. Expand for the full calculator.' })) };
+    return { say: sayEl, body: el('div', null, depControls(draw), list, el('p', { class: 'pnl-note', text: 'Weights are shares of the whole portfolio, cash included, at the last close. Expand for the full breakdown.' })) };
   }
 
   // ---------- what moved the index: a waterfall of the biggest contributors, in index points ----------
@@ -967,7 +957,7 @@ window.DESK_PANELS = function (DK) {
     MIX: { what: 'Your sectors, counting what your ETFs hold, mirrored against the S&P 500’s.', how: 'Each holding’s value split by sector, with ETFs looked through to their holdings. Bold names are over- or underweight by more than two points.',
       fact: () => (lt ? `${lt.sectors.filter((x) => isNum(x.sp500) && x.pct > x.sp500).length} of your ${lt.sectors.length} sectors are heavier than in the S&P 500.` : null) },
     WHAT: { what: 'How your holdings might respond if the market, rates or oil moved.', how: 'Each holding’s measured sensitivity over the past year, added together. A rough guide, not a forecast.' },
-    DEP: { what: 'How a new deposit would be split, and the mix afterwards.', how: 'Fractional shares at the last price.' },
+    DEP: { what: 'What a deposit does to your portfolio: each holding’s weight now and after, and what it buys.', how: 'Split by your choice: in proportion to what you hold, topping up the smallest positions first, all into one ticker, or your own percentages. Fractional shares at the last close; weights include cash.' },
     PORT: { what: 'Your value, today’s change, since you started and your biggest companies.', how: 'Your holdings, priced at the close; everything stays in this browser.' },
     IDX: { what: 'Which companies added or subtracted the most points from the S&P 500 today, as a waterfall that sums to the index’s move.', how: 'Each company’s index weight (from State Street’s SPY holdings) times its move, in index points. “Other” is everyone else combined.',
       fact: () => { const w = idx.sp500, top = Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 10); return `The ten heaviest companies (${top.slice(0, 3).map((x) => x[0]).join(', ')}…) carry ${fmt.pct(top.reduce((a, x) => a + x[1], 0), 0)} of the index’s weight.`; } },
@@ -986,7 +976,7 @@ window.DESK_PANELS = function (DK) {
   Object.assign(DK, { SIGNALS, COLS, signalRows, openSignal, parseScreen, insights });
   const loadIns = () => (insData ? Promise.resolve(insData) : PW.optional('insiders.json').then((d) => (insData = d)));
   DK.H = { tk, chg, bar, sub, empty, byCap, secName, money, headline, newsLink, sparkOf, rangeBar, dial, tipOn, addMonth, MONTHS, PERIODS, perWord, miniLine, curveAt, upcoming, inSec, GROUPS,
-    incomeByMonth, ECO_FMT, sensitivities, whatIf, dep, FREQ, SPLIT, splitDeposit, project, depControls, loadIns, pHeat, pRates, pEarn, pSectors, pMix, pChecks, pWhatIf, pCorr, pContrib, pCluster, pAnalysts, pInsights };
+    incomeByMonth, ECO_FMT, sensitivities, whatIf, dep, SPLIT, splitDeposit, depControls, weightRow, loadIns, pHeat, pRates, pEarn, pSectors, pMix, pChecks, pWhatIf, pCorr, pContrib, pCluster, pAnalysts, pInsights };
   return {
     MKT: { t: 'Market monitor', w: 4, h: 3, periods: PERIODS, about: 'Indices, rates, the dollar, commodities, crypto and futures', make: pMarket },
     NEWS: { t: 'Headlines', w: 5, h: 3, link: true, about: 'Why the movers moved, and the market wrap', make: pNews },
@@ -1011,7 +1001,7 @@ window.DESK_PANELS = function (DK) {
     CHK: { t: 'Checks', w: 4, h: 3, about: 'Concentration, overlap, losses and trends in your holdings', make: pChecks },
     MIX: { t: 'Sector mix', w: 4, h: 3, about: 'Your sectors, counting ETFs, against the S&P 500', make: pMix },
     WHAT: { t: 'What if', w: 4, h: 3, about: 'Move the market, rates or oil and see your dollars change', make: pWhatIf },
-    DEP: { t: 'Deposit planner', w: 4, h: 3, about: 'How much of each holding a new deposit buys, and the new mix', make: pDeposit },
+    DEP: { t: 'Deposit planner', w: 4, h: 3, about: 'What a deposit does to your weights', make: pDeposit },
     IDX: { t: 'What moved the index', w: 4, h: 3, link: true, about: 'The companies that added or took the most S&P 500 points today', make: pContrib },
     CORR: { t: 'Moving together', w: 4, h: 3, about: 'How closely your holdings have moved together over the past year', make: pCorr },
     INSC: { t: 'Insider clusters', w: 4, h: 3, link: true, about: 'Stocks where several insiders bought in the past month', make: pCluster },

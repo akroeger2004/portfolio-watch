@@ -948,3 +948,20 @@ svg.fx-scat { width: 100%; height: auto; display: block; overflow: visible; }
 .fx-rot svg.rot { max-width: 600px; }
 .fx-scat-wrap svg.scat { max-width: 600px; }
 .fx-dvd .inc { height: 150px; max-width: 900px; }
+/* deposit planner: weight now against after */
+.dw-row { display: grid; grid-template-columns: 54px 1fr 104px 44px 52px; align-items: center; gap: 10px; padding: 4px 0; font: 500 11.5px var(--mono); }
+.dw-h span { font-size: 9.5px; letter-spacing: .12em; color: var(--faint); }
+.dw-bars { position: relative; height: 12px; }
+.dw-bars i { position: absolute; left: 0; }
+.dw-bars i.now { top: 0; height: 12px; background: rgba(237, 230, 214, .16); }
+.dw-bars i.aft { top: 4px; height: 4px; background: #EDE6D6; }
+.dw-w { color: var(--dim); white-space: nowrap; text-align: right; }
+.dw-d, .dw-b { text-align: right; white-space: nowrap; }
+.dw-b { color: var(--txt); }
+.pnl .dw-row .tk { font-size: 12px; }
+.dw-list .dw-row { padding: 5px 0; border-bottom: 1px solid rgba(237, 230, 214, .05); }
+.pnl.max .fx-stats b { font-size: 15px; }
+.dw-row.dw-lab { grid-template-columns: 132px 1fr 104px 44px 10px; }
+.dw-n { color: var(--txt); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dw-h > span:nth-child(2) { white-space: nowrap; }
+.dep-ctl2 select.dep-in { min-width: 150px; }
