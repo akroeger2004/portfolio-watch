@@ -64,6 +64,7 @@
   const DK = { el, svg, fmt, isNum, S, M, fg, cal, ch, D, idx, news, v, lt, isSample, hist, port, today, g, css, pos, short, heat, members, expo, SHORT, ago, link, vt, message, reduce, askWith };
   Object.assign(DK, window.DESK_VIEWS(DK));
   const PANELS = window.DESK_PANELS(DK);
+  const OV = window.DESK_OVERVIEW(DK);  // each layout's overview, the centrepiece above its panels
 
   // (no background particle field: like the home page, only the content moves)
 
@@ -931,19 +932,19 @@
   const term = el('section', { class: 'desk-term off', 'aria-label': 'Terminal' });
   document.body.append(term);
   const LAYOUTS = {
-    // six panels each, in two calm rows; everything else is one ADD away
-    MORNING: ['MKT:4', 'NEWS:4', 'HEAT:4', 'MOVE:4', 'SECT:4', 'FG:4'],
-    PORTFOLIO: ['PORT:6', 'CHK:6', 'MIX:4', 'WHAT:4', 'CAL:4'],
-    MACRO: ['MKT:4', 'RATE:4', 'ECO:4', 'BRDT:4', 'FG:4', 'CAL:4'],
+    // an overview on top, then nine panels in three rows; everything else is one ADD away
+    MORNING: ['HEAT:4', 'NEWS:4', 'MOVE:4', 'SECT:4', 'MKT:4', 'FG:4', 'CAL:4', 'EARN:4', 'UVOL:4'],
+    PORTFOLIO: ['CHK:4', 'MIX:4', 'WHAT:4', 'WATCH:4', 'CAL:4', 'DVD:4', 'DEP:4', 'NEWS:4', 'EARN:4'],
+    MACRO: ['RATE:4', 'ECO:4', 'BRDT:4', 'FG:4', 'SECT:4', 'CAL:4', 'MKT:4', 'HILO:4', 'NEWS:4'],
   };
   const savedLayouts = () => { try { return JSON.parse(localStorage.getItem('pw.desk.layouts')) || {}; } catch (e) { return {}; } };
   const parseLay = (arr) => arr.map((x) => { const [c, w] = String(x).split(':'); return { c, w: +w || null }; }).filter((x) => PANELS[x.c]);
   const layOf = (name) => LAYOUTS[name] || savedLayouts()[name];
-  let open = (() => { try { const a = JSON.parse(localStorage.getItem('pw.desk.open2')); if (Array.isArray(a) && a.length) return parseLay(a); } catch (e) { /* first visit */ } return parseLay(LAYOUTS.MORNING); })();
-  let layoutName = localStorage.getItem('pw.desk.layout2') || 'MORNING';
+  let open = (() => { try { const a = JSON.parse(localStorage.getItem('pw.desk.open3')); if (Array.isArray(a) && a.length) return parseLay(a); } catch (e) { /* first visit */ } return parseLay(LAYOUTS.MORNING); })();
+  let layoutName = localStorage.getItem('pw.desk.layout3') || 'MORNING';
   let maxed = null, dragging = null, addMenu = null;
   const openCodes = () => open.map((x) => x.c + (x.w ? ':' + x.w : ''));
-  const saveOpen = () => { localStorage.setItem('pw.desk.open2', JSON.stringify(openCodes())); localStorage.setItem('pw.desk.layout2', layoutName); };
+  const saveOpen = () => { localStorage.setItem('pw.desk.open3', JSON.stringify(openCodes())); localStorage.setItem('pw.desk.layout3', layoutName); };
   function toolbar() {
     const chip = (name) => el('button', { type: 'button', class: 'chip' + (name === layoutName ? ' on' : ''), onclick: () => useLayout(name), text: name });
     return el('div', { class: 'term-bar' }, Object.keys(LAYOUTS).map(chip), Object.keys(savedLayouts()).map(chip),
@@ -988,7 +989,7 @@
   }
   function renderTerm() {
     if (addMenu) { addMenu.remove(); addMenu = null; }
-    term.replaceChildren(toolbar(), ...open.map((o, i) => panelNode(o, i)));
+    term.replaceChildren(toolbar(), maxed ? '' : OV.build(LAYOUTS[layoutName] ? layoutName : 'MORNING'), ...open.map((o, i) => panelNode(o, i)));
   }
   function closePanel(c) { vt(() => { open = open.filter((x) => x.c !== c); if (maxed === c) maxed = null; layoutName = 'CUSTOM'; saveOpen(); renderTerm(); }); }
   function addPanel(c) {
@@ -1033,6 +1034,7 @@
     renderTerm();
     message(`Forgot ${name}.`);
   }
+  DK.setLink = (sec) => setLink(sec);
   function setLink(sec) {
     link.sec = sec;
     vt(() => renderTerm());
