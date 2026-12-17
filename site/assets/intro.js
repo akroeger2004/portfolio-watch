@@ -57,7 +57,7 @@
       lerp(lerp(grad(perm[AA + 1], x, y, z - 1), grad(perm[BA + 1], x - 1, y, z - 1), u), lerp(grad(perm[AB + 1], x, y - 1, z - 1), grad(perm[BB + 1], x - 1, y - 1, z - 1), u), v), w);
   }
   // the curl of a noise potential is divergence-free, so the current swirls without ever clumping
-  const SCALE = 0.0019, EPS = 0.6, TSPEED = 0.04, FLOW = 30;  // FLOW: px per second per unit of noise slope
+  const SCALE = 0.0013, EPS = 0.6, TSPEED = 0.028, FLOW = 26;  // FLOW: px per second per unit of noise slope
   function curl(x, y, t, out) {
     const z = t * TSPEED, sx = x * SCALE, sy = y * SCALE, e = EPS * SCALE;
     const dpdy = (noise(sx, sy + e, z) - noise(sx, sy - e, z)) / (2 * e), dpdx = (noise(sx + e, sy, z) - noise(sx - e, sy, z)) / (2 * e);
@@ -89,32 +89,36 @@
   }
 
   // ---------- the particles ----------
-  const TRAIL = 16, STEP = 1 / 60, LOOP = 15;  // seconds per cycle: flow, gather, hold, dissolve
-  let N = 0, px, py, vxs, vys, tx, ty, alpha, delay, onWord, hist, head = 0, simStep = -1;
+  const TRAIL = 16, STEP = 1 / 60, LOOP = 18;  // seconds per cycle: flow, gather, hold, dissolve
+  let bandIdx = [], N = 0, px, py, vxs, vys, tx, ty, alpha, delay, onWord, hist, head = 0, simStep = -1;
   function reset() {
     measureWord();
     const r = mulberry(20261216);
-    N = Math.round(Math.max(2200, Math.min(7000, (W * H) / 190)));
+    N = Math.round(Math.max(2400, Math.min(6000, (W * H) / 210)));
     px = new Float32Array(N); py = new Float32Array(N); vxs = new Float32Array(N); vys = new Float32Array(N); tx = new Float32Array(N); ty = new Float32Array(N);
     alpha = new Float32Array(N); delay = new Float32Array(N); onWord = new Uint8Array(N); hist = new Float32Array(N * TRAIL * 2);
     const nT = targets.length / 2;
     for (let i = 0; i < N; i++) {
       px[i] = r() * W; py[i] = r() * H;
-      onWord[i] = r() < 0.86 ? 1 : 0;  // most particles belong to the word; the rest stay in the current for depth
+      onWord[i] = r() < 0.68 ? 1 : 0;  // a little over half form the word; the rest keep drifting in the current behind it
       const k = Math.floor(r() * nT) * 2;
       tx[i] = targets[k] + (r() - 0.5) * 1.4; ty[i] = targets[k + 1] + (r() - 0.5) * 1.4;
-      alpha[i] = onWord[i] ? 0.3 + r() * 0.25 : 0.12 + r() * 0.12;  // depth: 0.12 to 0.55
-      delay[i] = r() * 0.5 + ((tx[i] - wordBox.x0) / Math.max(1, wordBox.w)) * 0.7;  // the word forms in a soft sweep, left to right
+      alpha[i] = onWord[i] ? 0.4 + r() * 0.15 : 0.12 + r() * 0.16;  // depth: 0.12 to 0.55
+      delay[i] = ((tx[i] - wordBox.x0) / Math.max(1, wordBox.w)) * 0.7 + (noise(tx[i] * 0.004, ty[i] * 0.004, 3.7) + 1) * 0.3;  // a soft sweep, neighbours arriving together
       for (let h = 0; h < TRAIL; h++) { hist[(i * TRAIL + h) * 2] = px[i]; hist[(i * TRAIL + h) * 2 + 1] = py[i]; }
     }
+    // depth bands by each particle's alpha, so the faint background and the brighter word draw in their own strokes
+    const groups = [[], [], [], []];
+    for (let i = 0; i < N; i++) groups[Math.min(3, Math.floor(((alpha[i] - 0.12) / 0.43) * 4))].push(i);
+    bandIdx = groups.map((g) => Int32Array.from(g));
     head = 0; simStep = 0;
   }
   const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   // how strongly a particle is held to its place in the word at cycle time c (seconds)
-  const hold = (c, d) => smooth(2.4 + d, 5.8 + d, c) * (1 - smooth(11.2 + d * 0.5, 13.8 + d * 0.5, c));  // gather 2.4-7, held 7-11.2, dissolve 11.2-14.4, then flow
+  const hold = (c, d) => smooth(1.6 + d, 5.0 + d, c) * (1 - smooth(13.4 + d * 0.5, 16.2 + d * 0.5, c));  // gather from 1.6 s, settled by about 9, held to 13.4, dissolve, then flow
   const v = [0, 0];
   function step() {
-    const t = simStep * STEP, c = (t + 2.4) % LOOP;  // start just before the gathering, so the word forms soon after the page opens
+    const t = simStep * STEP, c = (t + 1.2) % LOOP;  // start just before the gathering, so the word forms soon after the page opens
     head = (head + 1) % TRAIL;
     for (let i = 0; i < N; i++) {
       curl(px[i], py[i], t, v);
@@ -123,14 +127,16 @@
         const w = hold(c, delay[i]);
         hw = w;
         if (w > 0) {
-          const dx = tx[i] - px[i], dy = ty[i] - py[i], d = Math.hypot(dx, dy) || 1;
-          const sp = Math.min(140, d * 2.2);   // brisk when far, slowing to a stop as they arrive
-          const jit = 1 - 0.94 * w * w;         // the current keeps carrying them until they settle; held, it only trembles the engraving
+          // the word floats: a slow, broad drift moves neighbouring particles together, so it sways without coming apart
+          const fx = noise(tx[i] * 0.0011, ty[i] * 0.0011, t * 0.11) * 10, fy = noise(tx[i] * 0.0011 + 40, ty[i] * 0.0011 + 40, t * 0.11) * 7;
+          const dx = tx[i] + fx - px[i], dy = ty[i] + fy - py[i], d = Math.hypot(dx, dy) || 1;
+          const sp = Math.min(160, d * 2.4);   // brisk when far, slowing to a stop as they arrive
+          const jit = 1 - 0.985 * w * w;        // the current carries them until they settle; once held, it barely touches them
           vx = vx * jit + (dx / d) * sp * w; vy = vy * jit + (dy / d) * sp * w;
         }
       }
       // momentum: each particle turns gradually toward where the field and the word want it, so paths curve instead of darting
-      const k = onWord[i] ? 0.04 + 0.32 * hw * hw : 0.04;  // loose in the current, firm once held
+      const k = onWord[i] ? 0.04 + 0.4 * hw * hw : 0.04;  // loose in the current, firm once held
       vxs[i] += (vx - vxs[i]) * k; vys[i] += (vy - vys[i]) * k;
       px[i] += vxs[i] * STEP; py[i] += vys[i] * STEP;
       let wrapped = false;
@@ -156,25 +162,33 @@
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineWidth = 1;
     ctx.lineCap = 'round';
-    // trails: one stroke per (depth band, age), fading toward the tail
+    // trails: each particle's last 16 positions as a 1px line, drawn in a few fade steps (one stroke per depth band
+    // and step), brightest at the head and fading toward the tail
+    const STEPS = [[1, 4, 0.9], [4, 8, 0.6], [8, 12, 0.34], [12, TRAIL - 1, 0.14]];
     for (let band = 0; band < BANDS; band++) {
       const a0 = 0.12 + (band + 0.5) * (0.43 / BANDS);
-      for (let age = 1; age < TRAIL; age++) {
-        const h1 = (head - age + 1 + TRAIL) % TRAIL, h0 = (head - age + TRAIL) % TRAIL;
-        ctx.strokeStyle = `rgba(${IVORY}, ${(a0 * (1 - age / TRAIL) * 0.9).toFixed(3)})`;
+      for (const [from, to, f] of STEPS) {
+        ctx.strokeStyle = `rgba(${IVORY}, ${(a0 * f).toFixed(3)})`;
         ctx.beginPath();
-        for (let i = band; i < N; i += BANDS) {
-          const b = i * TRAIL * 2, x1 = hist[b + h1 * 2], y1 = hist[b + h1 * 2 + 1], x0 = hist[b + h0 * 2], y0 = hist[b + h0 * 2 + 1];
-          if (Math.abs(x1 - x0) > 60 || Math.abs(y1 - y0) > 60) continue;
-          ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+        for (const i of bandIdx[band]) {
+          const b = i * TRAIL * 2;
+          let h = (head - from + 1 + TRAIL) % TRAIL, x = hist[b + h * 2], y = hist[b + h * 2 + 1];
+          ctx.moveTo(x, y);
+          for (let age = from; age < to; age++) {
+            h = (head - age + TRAIL) % TRAIL;
+            const nx = hist[b + h * 2], ny = hist[b + h * 2 + 1];
+            if (Math.abs(nx - x) > 60 || Math.abs(ny - y) > 60) break;  // a wrap around the edge: no line across the screen
+            ctx.lineTo(nx, ny); x = nx; y = ny;
+          }
         }
         ctx.stroke();
       }
-    }
-    // heads: fine dots, each at its own depth
-    for (let i = 0; i < N; i++) {
-      ctx.fillStyle = `rgba(${IVORY}, ${alpha[i].toFixed(2)})`;
-      ctx.fillRect(px[i] - 0.6, py[i] - 0.6, 1.2, 1.2);
+      // heads: fine dots for this depth band in one fill
+      ctx.fillStyle = `rgba(${IVORY}, ${Math.min(0.55, a0 + 0.08).toFixed(3)})`;
+      ctx.beginPath();
+      const sz = band === 3 ? 1.5 : band === 2 ? 1.3 : 1.1, hs = sz / 2;
+      for (const i of bandIdx[band]) ctx.rect(px[i] - hs, py[i] - hs, sz, sz);
+      ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
   }
