@@ -12,7 +12,7 @@
   const body = document.body, root = document.getElementById('home');
 
   const [MH, M, fg, st] = await Promise.all([PW.optional('maphistory.json'), PW.optional('market.json'), PW.optional('feargreed.json'), PW.optional('status.json')]);
-  await Promise.race([document.fonts.load('700 120px "Space Grotesk"'), new Promise((r) => setTimeout(r, 1500))]);
+  await Promise.race([Promise.all([document.fonts.load('800 120px "Unbounded"'), document.fonts.load('700 120px "Space Grotesk"')]), new Promise((r) => setTimeout(r, 1800))]);
 
   // the companies: today's move for each, sorted from the biggest loser to the biggest winner
   let cos = MH && MH.chg ? Object.entries(MH.chg).map(([t, a]) => ({ t, c: a[a.length - 1] })).filter((x) => isNum(x.c)) : [];
@@ -74,13 +74,13 @@
     const two = W < 760, lines = two ? ['MARKET', 'MANAGER'] : ['MARKET MANAGER'];
     const off = document.createElement('canvas'), o = off.getContext('2d');
     const boxW = Math.min(W * (two ? 0.88 : 0.84), 1240);
-    o.font = '700 100px "Space Grotesk"';
+    o.font = '800 100px "Unbounded"';
     const wide = Math.max(...lines.map((l) => o.measureText(l).width));
-    const fs = Math.min((100 * boxW) / wide, H * (two ? 0.2 : 0.26));
+    const fs = Math.min((100 * boxW) / wide, H * (two ? 0.16 : 0.2));
     const lh = fs * 0.98;
     off.width = Math.ceil(boxW + 4);
     off.height = Math.ceil(lh * lines.length + fs * 0.1);
-    o.font = `700 ${fs}px "Space Grotesk"`;
+    o.font = `800 ${fs}px "Unbounded"`;
     o.textBaseline = 'top';
     o.fillStyle = '#fff';
     lines.forEach((l, i) => o.fillText(l, (off.width - o.measureText(l).width) / 2, i * lh));
@@ -96,7 +96,7 @@
     for (let it = 0; it < 14 && Math.abs(pts.length - P.length) > P.length * 0.06; it++) { s *= Math.sqrt(pts.length / P.length); pts = sample(s); }
     const x0 = (W - off.width) / 2, y0 = Math.max(70, H * (two ? 0.3 : 0.36) - off.height / 2);
     nameBox = { x0, y0, w: off.width, h: off.height };
-    dot = Math.max(1.4, s * 0.36);
+    dot = Math.max(1.4, s * 0.4);
     // the targets keep the crowd's order: left to right in the name is loser to winner
     pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const n = Math.min(pts.length, P.length);
@@ -116,62 +116,91 @@
   }
 
   // ---------- motion ----------
+  // The dots travel in ribbons: each belongs to one of a few streams that sweep out in wide, crossing
+  // arcs before landing, with a little overshoot, and leave short trails while they move. Once the
+  // name is formed, a slow pulse rolls through it, and the cursor parts the dots like water.
   let phase = 'gather', t0 = performance.now(), leaving = null, mouse = { x: -999, y: -999 }, hover = null;
-  const DUR = reduce ? 1 : quick ? 1100 : 2300, SPREAD = reduce ? 0 : quick ? 350 : 900;
-  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const DUR = reduce ? 1 : quick ? 1300 : 2600, SPREAD = reduce ? 0 : quick ? 500 : 1300, HOLD = reduce || quick ? 150 : 650;
+  const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+  const settle = (x) => { const c = 1.35; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };  // ease-out with a soft overshoot
+  const bez = (a, c, b, e) => (1 - e) * (1 - e) * a + 2 * (1 - e) * e * c + e * e * b;
+  function plan(from) {  // a curved path from where each dot is now to its place in the name
+    const STREAMS = 7;
+    P.forEach((p, i) => {
+      p.sx = from === 'now' ? p.x : p.cx; p.sy = from === 'now' ? p.y : p.cy;
+      const s = Math.min(STREAMS - 1, Math.floor(((p.tx - nameBox.x0) / Math.max(1, nameBox.w)) * STREAMS));
+      const side = s % 2 ? 1 : -1, mx = (p.sx + p.tx) / 2, my = (p.sy + p.ty) / 2;
+      p.kx = mx + side * (W * 0.18 + Math.sin(i * 1.7) * 60) * (0.6 + 0.4 * Math.cos(s));
+      p.ky = my - (H * 0.28 + s * 14) * (0.7 + 0.3 * Math.sin(i * 0.37)) * (side > 0 ? 1 : 0.55);
+      p.delay = HOLD + (s / STREAMS) * SPREAD * 0.75 + ((i * 7919) % 97) / 97 * SPREAD * 0.25;
+    });
+  }
   function start() {
     layout();
-    P.forEach((p) => { p.sx = p.cx; p.sy = p.cy; p.x = p.sx; p.y = p.sy; p.delay = ((p.tx - nameBox.x0) / Math.max(1, nameBox.w)) * SPREAD * 0.6 + Math.random() * SPREAD * 0.4; });
+    P.forEach((p) => { p.x = p.cx; p.y = p.cy; });
+    plan('crowd');
     phase = 'gather';
     t0 = performance.now();
     body.classList.add('go');
-    setTimeout(() => body.classList.add('done'), DUR + SPREAD + 200);
+    setTimeout(() => body.classList.add('done'), DUR + SPREAD + HOLD + 150);
   }
   function leave(href) {
     if (reduce || leaving) { location.href = href; return; }
     leaving = href;
     const toCrowd = href === 'brief.html';
-    P.forEach((p) => { p.sx = p.x; p.sy = p.y; p.ex = toCrowd ? p.cx : p.x + (Math.random() - 0.5) * W * 0.6; p.ey = toCrowd ? p.cy : p.y + (Math.random() - 0.3) * H * 0.8; p.delay = Math.random() * 180; });
+    P.forEach((p, i) => {
+      p.sx = p.x; p.sy = p.y;
+      p.ex = toCrowd ? p.cx : W / 2 + (p.x - W / 2) * 2.2; p.ey = toCrowd ? p.cy : H / 2 + (p.y - H / 2) * 2.2;
+      p.kx = (p.sx + p.ex) / 2 + Math.sin(i) * 120; p.ky = Math.min(p.sy, p.ey) - 80 - (i % 9) * 10;
+      p.delay = ((i * 7919) % 101) / 101 * 220;
+    });
     phase = 'leave';
     t0 = performance.now();
     body.classList.add('leaving');
-    setTimeout(() => { location.href = href; }, toCrowd ? 1000 : 650);
+    setTimeout(() => { location.href = href; }, toCrowd ? 1050 : 700);
   }
   function frame(now) {
     requestAnimationFrame(frame);
-    const t = now - t0;
+    const t = now - t0, moving = phase !== 'rest';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
+    if (moving && !reduce) { ctx.fillStyle = 'rgba(4, 7, 13, 0.24)'; ctx.fillRect(0, 0, W, H); }  // short trails while the dots travel
+    else ctx.clearRect(0, 0, W, H);
+    if (phase === 'gather' && t > DUR + SPREAD + HOLD + 80) phase = 'rest';
+    const wave = ((now / 5200) % 1.35 - 0.15) * W;  // the pulse that rolls through the name
     let near = null, best = 12 * 12;
     for (const p of P) {
-      let x, y;
+      let x, y, lift = 0, glow = 0;
       if (phase === 'gather') {
-        const k = Math.max(0, Math.min(1, (t - p.delay) / DUR)), e = ease(k);
-        x = p.sx + (p.tx - p.sx) * e;
-        y = p.sy + (p.ty - p.sy) * e - Math.sin(Math.PI * e) * 60;
-        if (t > DUR + SPREAD + 60) phase = 'rest';
+        if (t < HOLD) { x = p.sx + Math.sin(now * 0.004 + p.ph) * 1.2; y = p.sy + Math.cos(now * 0.003 + p.ph) * 1.2; }
+        else {
+          const k = Math.max(0, Math.min(1, (t - p.delay) / DUR)), e = settle(easeOut(k) * 0.999 + 0.001 * k);
+          const pe = Math.min(1, easeOut(k));
+          x = bez(p.sx, p.kx, p.tx, pe) + (p.tx - bez(p.sx, p.kx, p.tx, 1)) * 0 + (e - pe) * (p.tx - p.sx) * 0.08;
+          y = bez(p.sy, p.ky, p.ty, pe) + (e - pe) * (p.ty - p.sy) * 0.08;
+        }
       } else if (phase === 'leave') {
-        const k = Math.max(0, Math.min(1, (t - p.delay) / 750)), e = ease(k);
-        x = p.sx + (p.ex - p.sx) * e;
-        y = p.sy + (p.ey - p.sy) * e;
+        const k = Math.max(0, Math.min(1, (t - p.delay) / 780)), e = k * k * (3 - 2 * k);
+        x = bez(p.sx, p.kx, p.ex, e); y = bez(p.sy, p.ky, p.ey, e);
       } else {
-        x = p.tx + Math.sin(now * 0.0011 + p.ph) * 0.5;
-        y = p.ty + Math.cos(now * 0.0009 + p.ph) * 0.5;
+        const dw = (p.tx - wave) / 70;
+        lift = Math.exp(-dw * dw);
+        glow = lift;
+        x = p.tx + Math.sin(now * 0.0011 + p.ph) * 0.45;
+        y = p.ty + Math.cos(now * 0.0009 + p.ph) * 0.45 - lift * 3;
       }
-      // the cursor parts the dots, and they spring back
-      if (phase !== 'leave') {
-        const dx = x - mouse.x, dy = y - mouse.y, d2 = dx * dx + dy * dy, R = 80;
+      if (phase !== 'leave') {  // the cursor parts the dots, and they flow back
+        const dx = x - mouse.x, dy = y - mouse.y, d2 = dx * dx + dy * dy, R = 90;
         let px = 0, py = 0;
-        if (d2 < R * R && !reduce) { const d = Math.sqrt(d2) || 1, f = ((R - d) / R) ** 2 * 26; px = (dx / d) * f; py = (dy / d) * f; }
-        p.ox += (px - p.ox) * 0.18; p.oy += (py - p.oy) * 0.18;
+        if (d2 < R * R && !reduce) { const d = Math.sqrt(d2) || 1, f = ((R - d) / R) ** 2 * 30; px = (dx / d) * f; py = (dy / d) * f; }
+        p.ox += (px - p.ox) * 0.14; p.oy += (py - p.oy) * 0.14;
         x += p.ox; y += p.oy;
         if (!p.extra && d2 < best && p.t) { best = d2; near = p; }
       }
       p.x = x; p.y = y;
-      ctx.globalAlpha = p.extra ? 0.16 : 0.95;
-      ctx.fillStyle = p.col;
+      ctx.globalAlpha = p.extra ? 0.14 : Math.min(1, 0.82 + glow * 0.3);
+      ctx.fillStyle = glow > 0.35 ? '#fff6e0' : p.col;
       ctx.beginPath();
-      ctx.arc(x, y, p === hover ? dot * 1.9 : p.extra ? dot * 0.7 : dot, 0, 6.2832);
+      ctx.arc(x, y, (p === hover ? dot * 1.9 : p.extra ? dot * 0.7 : dot) * (1 + glow * 0.35), 0, 6.2832);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -186,12 +215,12 @@
   addEventListener('pointermove', (e) => { mouse = { x: e.clientX, y: e.clientY }; }, { passive: true });
   addEventListener('pointerleave', () => { mouse = { x: -999, y: -999 }; });
   canvas.addEventListener('click', () => {
-    if (phase === 'gather') { t0 = -1e9; return; }
+    if (phase === 'gather') { t0 = -1e9; phase = 'rest'; return; }
     if (hover && hover.t) location.href = 'stock.html?t=' + encodeURIComponent(hover.t);
   });
   addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
-    if (phase === 'gather') t0 = -1e9;
+    if (phase === 'gather') { t0 = -1e9; phase = 'rest'; }
     if (e.key === '1') leave('brief.html');
     else if (e.key === '2') leave('desk.html');
     else if (e.key === '3') toggleExplore();
