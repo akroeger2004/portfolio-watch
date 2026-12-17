@@ -965,3 +965,7 @@ svg.fx-scat { width: 100%; height: auto; display: block; overflow: visible; }
 .dw-n { color: var(--txt); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dw-h > span:nth-child(2) { white-space: nowrap; }
 .dep-ctl2 select.dep-in { min-width: 150px; }
+/* the portfolio page's cards inside an expanded Desk panel */
+.pnl.max .pro-card { background: none; border: 0; padding: 0; box-shadow: none; }
+.pnl.max .pro-card .card-head h2 { display: none; }
+.pnl.max .tile { background: #0E131C; }

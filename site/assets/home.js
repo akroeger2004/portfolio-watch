@@ -179,6 +179,8 @@ PW.boot('portfolio.html', async (main) => {
       el('span', { class: 'muted small', text: 'The chart and returns will start there.' })));
   }
   main.append(perfCard);
+  // what a wealth platform reports: returns from your transactions, rebalancing to targets, risk and stress tests
+  main.append(PRO_UI.perfCard({ today }), PRO_UI.rebalCard({ v, S }), PRO_UI.riskCard({ v }));
   let perfText = '';
   async function drawPerf() {
     const h = await PF.history(v, PERIOD_OPTS[perfPeriod]);
@@ -839,16 +841,17 @@ PW.boot('portfolio.html', async (main) => {
       .filter(([t]) => S.by[t] && S.by[t].price > 0);
     const H = await PW.hists(picks.map(([t]) => t));
     const i0 = Math.max(0, D.length - 253);
-    const positions = picks.map(([t, sh]) => {
-      const c = H[t] && H[t].c;
-      const then = c ? c.slice(i0).find(isNum) : null;
-      return { s: t, sh, cost: +(sh * (then || S.by[t].price * 0.9)).toFixed(2), acct: 'Sample' };
-    });
     const cash = 350;
+    const tx = PRO.sampleTx(picks, H, D, i0, cash);  // made-up quarterly buys, so the transaction returns have something to show
+    const positions = picks.map(([t]) => {
+      const buys = tx.filter((x) => x.type === 'buy' && x.s === t), sh = buys.reduce((a, x) => a + x.sh, 0);
+      return { s: t, sh: +sh.toFixed(4), cost: +buys.reduce((a, x) => a + x.sh * x.px, 0).toFixed(2), acct: 'Sample' };
+    }).filter((x) => x.sh > 0);
+    const targets = { VTI: 25, VXUS: 12, BND: 10, AAPL: 10, MSFT: 8, NVDA: 8, AMZN: 8, JPM: 7, COST: 5, SCHD: 6, CASH: 1 };
     const since = D[i0] ? D[i0].slice(0, 7) : null;
     const sampleWatch = !PW.watch.list().length;
     if (sampleWatch) localStorage.setItem('pw.watch', JSON.stringify(['GOOGL', 'LLY', 'TSLA', 'AVGO']));
-    PF.save({ positions, cash, deposits: +(positions.reduce((a, x) => a + x.cost, 0) + cash).toFixed(2), taxable: true, since, sample: true, sampleWatch });
+    PF.save({ positions, cash, deposits: +tx.filter((x) => x.type === 'deposit').reduce((a, x) => a + x.amt, 0).toFixed(2), taxable: true, since, sample: true, sampleWatch, tx, targets });
     if (typeof next === 'string' && next) location.href = next; else location.reload();
   }
 

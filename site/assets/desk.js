@@ -998,18 +998,18 @@
   const LAYOUTS = {
     // an overview on top, then twelve panels in four rows; everything else is one ADD away
     MORNING: ['HEAT:4', 'NEWS:4', 'MOVE:4', 'IDX:4', 'SECT:4', 'FG:4', 'EARN:4', 'CAL:4', 'MKT:4', 'UVOL:4', 'INSC:4', 'ANR:4'],
-    PORTFOLIO: ['CHK:4', 'MIX:4', 'CORR:4', 'WHAT:4', 'WATCH:4', 'DVD:4', 'CAL:4', 'DEP:4', 'NEWS:4', 'EARN:4', 'IDX:4', 'INSC:4'],
+    PORTFOLIO: ['RET:4', 'RISK:4', 'REB:4', 'DEP:4', 'MIX:4', 'CORR:4', 'CHK:4', 'WHAT:4', 'DVD:4', 'CAL:4', 'WATCH:4', 'EARN:4'],
     MACRO: ['RATE:4', 'ECO:4', 'BRDT:4', 'FG:4', 'SECT:4', 'CAL:4', 'MKT:4', 'HILO:4', 'IDX:4', 'NEWS:4', 'EARN:4', 'ANR:4'],
   };
   const savedLayouts = () => { try { return JSON.parse(localStorage.getItem('pw.desk.layouts')) || {}; } catch (e) { return {}; } };
   const parseLay = (arr) => arr.map((x) => { const [c, w] = String(x).split(':'); return { c, w: +w || null }; }).filter((x) => PANELS[x.c]);
   const layOf = (name) => LAYOUTS[name] || savedLayouts()[name];
-  let open = (() => { try { const a = JSON.parse(localStorage.getItem('pw.desk.open4')); if (Array.isArray(a) && a.length) return parseLay(a); } catch (e) { /* first visit */ } return parseLay(LAYOUTS.MORNING); })();
-  let layoutName = localStorage.getItem('pw.desk.layout4') || 'MORNING';
+  let open = (() => { try { const a = JSON.parse(localStorage.getItem('pw.desk.open5')); if (Array.isArray(a) && a.length) return parseLay(a); } catch (e) { /* first visit */ } return parseLay(LAYOUTS.MORNING); })();
+  let layoutName = localStorage.getItem('pw.desk.layout5') || 'MORNING';
   let maxed = null, dragging = null, addMenu = null;
   const PANEL_PER = (() => { try { return JSON.parse(localStorage.getItem('pw.desk.per')) || {}; } catch (e) { return {}; } })();  // each panel's chosen period
   const openCodes = () => open.map((x) => x.c + (x.w ? ':' + x.w : ''));
-  const saveOpen = () => { localStorage.setItem('pw.desk.open4', JSON.stringify(openCodes())); localStorage.setItem('pw.desk.layout4', layoutName); };
+  const saveOpen = () => { localStorage.setItem('pw.desk.open5', JSON.stringify(openCodes())); localStorage.setItem('pw.desk.layout5', layoutName); };
   function toolbar() {
     const chip = (name) => el('button', { type: 'button', class: 'chip' + (name === layoutName ? ' on' : ''), onclick: () => useLayout(name), text: name });
     return el('div', { class: 'term-bar' }, Object.keys(LAYOUTS).map(chip), Object.keys(savedLayouts()).map(chip),

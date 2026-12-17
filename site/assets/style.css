@@ -803,3 +803,46 @@ table th { font-family: var(--font-mono); letter-spacing: .08em; }
 .needle { animation-duration: 1.2s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
 .topbar { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--page); }
 .palette-back { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(5, 8, 12, .72); }
+
+/* the professional cards: transactions, rebalancing, risk */
+.pro-card .tiles { margin-bottom: 12px; }
+.pro-h { font: 500 11px var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2); margin: 16px 0 8px; }
+.pro-chart { width: 100%; }
+.pro-add { flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.pro-add input, .pro-add select { height: 32px; }
+.pro-tx { margin-top: 14px; }
+.pro-tx summary { cursor: pointer; font: 500 11px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); padding: 6px 0; }
+.pro-ctl { flex-wrap: wrap; gap: 14px; margin: 2px 0 12px; }
+.pro-ctl label { gap: 6px; }
+.pro-tgt { width: 72px; height: 28px; text-align: right; }
+.pro-drift { color: var(--ink-2); }
+.pro-drift.out { color: var(--down); font-weight: 650; }
+.pro-bars { position: relative; height: 14px; min-width: 140px; }
+.pro-bars i { position: absolute; display: block; }
+.pro-bars .now { top: 0; height: 14px; background: var(--accent-soft); left: 0; }
+.pro-bars .af { top: 5px; height: 4px; background: var(--ink); left: 0; }
+.pro-bars .tg { top: -2px; height: 18px; width: 2px; background: var(--down); }
+.pro-scen { display: grid; gap: 2px; }
+.pro-sc { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 96px; gap: 12px; align-items: center; text-align: left; border: 1px solid transparent; background: none; color: var(--ink); padding: 8px 10px; border-radius: 4px; cursor: pointer; font: inherit; }
+.pro-sc:hover { background: var(--row-hover); }
+.pro-sc.on { border-color: var(--line-2); background: var(--surface-2); }
+.pro-sc .n b { display: block; font-weight: 650; }
+.pro-sc .n em { display: block; font-style: normal; font-size: 12px; color: var(--ink-3); }
+.pro-sc .bar { height: 8px; background: var(--surface-3); position: relative; }
+.pro-sc .bar i { position: absolute; left: 0; top: 0; bottom: 0; }
+.pro-sc .v { text-align: right; }
+.pro-sc .v b { display: block; font-family: var(--font-mono); }
+.pro-sc .v em { display: block; font-style: normal; font-size: 12px; }
+
+/* the About page's case study */
+.case-hero { margin: 4px 0 16px; }
+.case-demo { margin: 0; }
+.case-demo img { display: block; width: 100%; max-width: 1100px; height: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.case-demo figcaption { margin-top: 6px; }
+.card.case p { line-height: 1.6; }
+.case-list { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
+.case-list li { margin-bottom: 6px; }
+.case-dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px 26px; margin-top: 8px; }
+.case-dl h3 { font-family: "Archivo Black", var(--font-display); font-weight: 400; font-size: 16px; margin-bottom: 4px; }
+.case-dl p { margin: 0 0 4px; color: var(--ink-2); line-height: 1.55; }
+.case-dl .case-trade { font-size: 13px; color: var(--ink-3); }

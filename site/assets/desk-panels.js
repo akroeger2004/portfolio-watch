@@ -768,7 +768,8 @@ window.DESK_PANELS = function (DK) {
   }
   // ---------- deposit planner: what a deposit does to your weights ----------
   const dep = { amt: 500, mode: 'mix', t: '', custom: 'VOO 60, QQQM 40' };
-  const SPLIT = { mix: 'Keep my mix', balance: 'Top up smallest', one: 'All into one ticker', custom: 'My own split' };
+  const SPLIT = { mix: 'Keep my mix', target: 'Toward my targets', balance: 'Top up smallest', one: 'All into one ticker', custom: 'My own split' };
+  const myTargets = () => { const q = PF.load(); return q && q.targets && Object.keys(q.targets).length ? q.targets : null; };
   const parseSplit = (txt) => [...String(txt || '').toUpperCase().matchAll(/([A-Z][A-Z.\-]{0,6})\s*[:=]?\s*(\d+(?:\.\d+)?)\s*%?/g)].map((m) => [m[1], +m[2]]).filter(([, w]) => w > 0);
   function splitDeposit(amount) {  // how one deposit is divided, and every holding's weight before and after
     const rows = v.rows.filter((r) => isNum(r.value) && isNum(r.price) && r.price > 0).map((r) => ({ s: r.s, price: r.price, value: r.value, buy: 0, row: r.row }));
@@ -776,7 +777,11 @@ window.DESK_PANELS = function (DK) {
     const invested = rows.reduce((a, r) => a + r.value, 0);
     let ok = true;
     if (dep.mode === 'mix') rows.forEach((r) => { r.buy = invested ? (amount * r.value) / invested : 0; });
-    else if (dep.mode === 'balance') {  // raise the smallest positions toward an even level, smallest first
+    else if (dep.mode === 'target') {  // fill the holdings furthest below your targets (set on the Portfolio page)
+      const tg = myTargets();
+      if (!tg) ok = false;
+      else PRO.rebalance(v, tg, { add: amount, sell: false, S }).rows.forEach((x) => { if (x.trade > 0.005 && !add(x.s, x.trade)) ok = false; });
+    } else if (dep.mode === 'balance') {  // raise the smallest positions toward an even level, smallest first
       const vals = rows.map((r) => r.value).sort((a, b) => a - b);
       let level = vals[0] || 0, left = amount;
       for (let i = 0; i < vals.length && left > 0; i++) {
@@ -819,7 +824,7 @@ window.DESK_PANELS = function (DK) {
     const sayEl = el('span'), list = el('div');
     const draw = () => {
       const x = splitDeposit(dep.amt);
-      if (!x.ok) { sayEl.replaceChildren(dep.mode === 'one' ? 'Type a ticker to see the new weights.' : 'Type tickers and percentages, e.g. VOO 60, QQQM 40.'); list.replaceChildren(); return; }
+      if (!x.ok) { sayEl.replaceChildren(dep.mode === 'one' ? 'Type a ticker to see the new weights.' : dep.mode === 'target' ? el('span', null, 'Set target weights on the ', el('a', { href: 'portfolio.html#rebalance', text: 'Portfolio page' }), ' first.') : 'Type tickers and percentages, e.g. VOO 60, QQQM 40.'); list.replaceChildren(); return; }
       const big = x.rows.slice().sort((a, b) => Math.abs(b.dw) - Math.abs(a.dw))[0];
       sayEl.replaceChildren(`${fmt.money(dep.amt, 0)} takes ${isSample ? 'the sample' : 'you'} to `, el('em', { text: fmt.money(x.after, 0) }), big && Math.abs(big.dw) >= 0.05 ? `; ${big.s} moves most (${fmt.pct(big.w0, 1)} → ${fmt.pct(big.w1, 1)}).` : '; your weights barely change.');
       const rows = x.rows.filter((r) => r.value > 0 || r.buy > 0).sort((a, b) => b.w1 - a.w1), max = Math.max(...rows.map((r) => Math.max(r.w0, r.w1)), 1);
@@ -922,6 +927,62 @@ window.DESK_PANELS = function (DK) {
     return { say: sayEl, body };
   }
 
+
+  // ---------- returns, rebalancing and risk (pro.js), as Desk panels ----------
+  let perfP = null, riskP = null;
+  function pReturns() {
+    if (!v) return { say: 'Load a portfolio to see your returns.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
+    const sayEl = el('span', null, 'Replaying your transactions…'), body = el('div');
+    if (!PRO.txOf(PF.load()).length) {
+      return { say: 'Add transactions to see your real returns.', body: el('div', null, el('p', { class: 'pnl-note', text: 'Your deposits, buys and sells give the time-weighted return (the investments’ record) and the money-weighted return on your own deposits.' }),
+        el('button', { type: 'button', class: 'bk-back', onclick: async () => { PRO.setTx(await PRO.fromHoldings(PF.load())); location.reload(); }, text: 'START FROM MY HOLDINGS' }), ' ', el('a', { class: 'ch-cta', href: 'portfolio.html#performance', text: 'ADD TRANSACTIONS' })) };
+    }
+    if (!perfP) perfP = PRO.performance(PF.load());
+    perfP.then((r) => {
+      if (!r) return;
+      sayEl.replaceChildren(el('span', null, 'Time-weighted ', el('em', { text: fmt.signedPct(r.twrTotal, 1) }), ` against ${fmt.signedPct(r.spyTotal, 1)} for the S&P 500; `, isNum(r.mwr) ? ['your deposits earned ', el('em', { text: fmt.signedPct(r.years >= 1 ? r.mwr : r.mwrTotal, 1) }), r.years >= 1 ? ' a year.' : '.'] : ''));
+      const Wc = 300, Hc = 84, all = r.twr.concat(r.spy).filter(isNum), lo = Math.min(...all, 0), hi = Math.max(...all, 0), X = (i) => (i / (r.twr.length - 1)) * Wc, Y = (y) => Hc - 4 - ((y - lo) / (hi - lo || 1)) * (Hc - 8);
+      const path = (a) => 'M' + a.map((y, i) => (isNum(y) ? `${X(i).toFixed(1)} ${Y(y).toFixed(1)}` : null)).filter(Boolean).join('L');
+      body.replaceChildren(el('div', null, el('div', { class: 'stats' }, [['time-weighted', fmt.signedPct(r.twrTotal, 1), r.twrTotal], ['S&P 500', fmt.signedPct(r.spyTotal, 1), r.spyTotal], ['money-weighted', isNum(r.mwr) ? fmt.signedPct(r.years >= 1 ? r.mwr : r.mwrTotal, 1) : '–', r.mwr], ['gain', fmt.signedMoney(r.gain, 0), r.gain]]
+          .map(([l, val, x]) => el('div', { class: 'stat' }, el('b', { class: pos(x), text: val }), el('span', { text: l })))),
+        svg('svg', { viewBox: `0 0 ${Wc} ${Hc}`, preserveAspectRatio: 'none', class: 'mini-line', style: 'width:100%;height:84px' }, svg('line', { x1: 0, x2: Wc, y1: Y(0), y2: Y(0), stroke: 'rgba(237,230,214,.18)', 'stroke-dasharray': '3 4' }),
+          svg('path', { d: path(r.spy), fill: 'none', stroke: 'rgba(237,230,214,.45)', 'stroke-width': 1.3, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke' }), svg('path', { d: path(r.twr), fill: 'none', stroke: '#EDE6D6', 'stroke-width': 1.8, 'vector-effect': 'non-scaling-stroke' })),
+        el('div', { class: 'legend' }, el('span', { class: 'lg-now', text: isSample ? 'sample' : 'you' }), el('span', { class: 'lg-then', text: 'S&P 500' })),
+        sub('Gain by holding'), r.rows.slice(0, 5).map((x) => el('div', { class: 'q-row', style: { gridTemplateColumns: '60px 1fr 74px' } }, tk(x.s), el('span', { class: 'n', text: `${fmt.num(x.contrib, 2)} pts of return` }), el('span', { class: 'c ' + pos(x.gain), text: fmt.signedMoney(x.gain, 0) })))));
+    }).catch((e) => { console.error(e); sayEl.replaceChildren('Could not replay the transactions.'); });
+    return { say: sayEl, body };
+  }
+  function pRebal() {
+    if (!v) return { say: 'Load a portfolio to rebalance it.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
+    const tg = myTargets();
+    if (!tg) return { say: 'Set target weights to see your drift.', body: el('div', null, el('p', { class: 'pnl-note', text: 'Give each holding a target weight on the Portfolio page; this panel then shows how far each has drifted and where new money should go.' }), el('a', { class: 'ch-cta', href: 'portfolio.html#rebalance', text: 'SET TARGETS' })) };
+    const r = PRO.rebalance(v, tg, { add: dep.amt || 500, sell: false, S });
+    const rows = r.rows.slice().sort((a, b) => Math.abs(b.drift) - Math.abs(a.drift)), max = Math.max(3, ...rows.map((x) => Math.abs(x.drift)));
+    const out = rows[0], buys = r.rows.filter((x) => x.trade > 0.5).sort((a, b) => b.trade - a.trade);
+    return {
+      say: el('span', null, 'Largest drift: ', el('em', { text: `${out.s} ${out.drift >= 0 ? '+' : '−'}${fmt.num(Math.abs(out.drift), 1)} pts` }), `. ${fmt.money(dep.amt || 500, 0)} of new money would go to ${buys.slice(0, 3).map((x) => x.s).join(', ') || 'nothing'}.`),
+      body: el('div', null, sub('Drift from target · points'), rows.map((x) => el('div', { class: 'an-row2', style: { gridTemplateColumns: '54px 1fr 52px 64px' } }, tk(x.s),
+        el('div', { class: 'dv-track' }, el('i', { class: 'mid' }), el('span', { class: x.drift >= 0 ? 'up' : 'down', style: { [x.drift >= 0 ? 'left' : 'right']: '50%', width: (Math.min(max, Math.abs(x.drift)) / max) * 50 + '%' } })),
+        el('span', { class: 'c ' + (Math.abs(x.drift) > 3 ? (x.drift > 0 ? 'pos' : 'neg') : 'zer'), text: `${x.drift >= 0 ? '+' : '−'}${fmt.num(Math.abs(x.drift), 1)}` }), el('span', { class: 'w', text: x.trade > 0.5 ? 'buy ' + fmt.money(x.trade, 0) : '' })))),
+    };
+  }
+  function pRisk() {
+    if (!v) return { say: 'Load a portfolio to see its risk.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
+    const sayEl = el('span', null, 'Measuring two years of daily moves…'), body = el('div');
+    if (!riskP) riskP = PRO.risk(v);
+    riskP.then((R) => {
+      const y = R.you, s = R.spy, worst = R.scenarios.find((x) => /2008/.test(x.name));
+      if (!y) { sayEl.replaceChildren('Not enough history to measure risk.'); return; }
+      sayEl.replaceChildren('Sharpe ', el('em', { text: fmt.num(y.sharpe, 2) }), ` (S&P 500 ${fmt.num(s && s.sharpe, 2)}); a 2008-style fall would cost about `, el('em', { text: fmt.money(Math.abs(worst.d), 0) }), '.');
+      const max = Math.max(...R.scenarios.map((x) => Math.abs(x.pct)), 1);
+      body.replaceChildren(el('div', null, el('div', { class: 'stats' }, [['volatility', fmt.pct(y.vol, 1)], ['bad day (95%)', fmt.money((y.var95 / 100) * v.total, 0)], ['worst month', fmt.pct(y.worst21, 1)], ['max drop', fmt.pct(y.mdd, 1)]]
+        .map(([l, val]) => el('div', { class: 'stat' }, el('b', { text: val }), el('span', { text: l })))),
+        sub('Stress tests'), R.scenarios.map((x) => el('div', { class: 'an-row2', style: { gridTemplateColumns: '1fr 90px 70px' }, title: x.about }, el('span', { class: 'n', text: x.name }),
+          el('div', { class: 'dv-track' }, el('span', { class: x.d >= 0 ? 'up' : 'down', style: { left: 0, width: (Math.abs(x.pct) / max) * 100 + '%' } })), el('span', { class: 'c ' + pos(x.d), text: fmt.signedMoney(x.d, 0) })))));
+    }).catch((e) => { console.error(e); sayEl.replaceChildren('Could not load the price histories.'); });
+    return { say: sayEl, body };
+  }
+
   // ---------- the back of each panel: what it shows, how it is worked out, and one fact from history ----------
   const safe = (fn) => { try { return fn(); } catch (e) { return null; } };
   const BACK = {
@@ -962,6 +1023,9 @@ window.DESK_PANELS = function (DK) {
     IDX: { what: 'Which companies added or subtracted the most points from the S&P 500 today, as a waterfall that sums to the index’s move.', how: 'Each company’s index weight (from State Street’s SPY holdings) times its move, in index points. “Other” is everyone else combined.',
       fact: () => { const w = idx.sp500, top = Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 10); return `The ten heaviest companies (${top.slice(0, 3).map((x) => x[0]).join(', ')}…) carry ${fmt.pct(top.reduce((a, x) => a + x[1], 0), 0)} of the index’s weight.`; } },
     CORR: { what: 'How closely each pair of holdings has moved together, day by day, over the past year.', how: 'The correlation of daily returns: 1 means they always moved together, 0 unrelated, below 0 opposite. Worked out in your browser from daily closes.' },
+    RET: { what: 'Your real returns from your transactions: time-weighted (the investments’ own record, comparable with the S&P 500), money-weighted (the yearly rate your deposits earned) and gain by holding.', how: 'Every deposit, buy, sell and dividend replayed day by day at closing prices. Expand for the full report.' },
+    REB: { what: 'How far each holding has drifted from the target weight you set, and where new money would go to close the gap.', how: 'Targets come from the Portfolio page; new money fills the largest shortfalls first, so nothing is sold. Expand to edit targets or trade back to target.' },
+    RISK: { what: 'Risk measured on your current holdings: volatility, a bad day (95% value at risk), worst month, largest drop, and stress tests.', how: 'Two years of daily returns. Stress tests apply past crises’ S&P 500 falls and rate moves through each holding’s measured beta and rate sensitivity. Estimates, not forecasts.' },
     INSC: { what: 'Stocks where two or more different insiders bought shares on the open market in the past month.', how: 'SEC Form 4 open-market purchases, grouped by company. Each tick on the line is one purchase. Clusters are rarer than single buys.' },
   };
   DK.backOf = (c) => {
@@ -1004,6 +1068,9 @@ window.DESK_PANELS = function (DK) {
     DEP: { t: 'Deposit planner', w: 4, h: 3, about: 'What a deposit does to your weights', make: pDeposit },
     IDX: { t: 'What moved the index', w: 4, h: 3, link: true, about: 'The companies that added or took the most S&P 500 points today', make: pContrib },
     CORR: { t: 'Moving together', w: 4, h: 3, about: 'How closely your holdings have moved together over the past year', make: pCorr },
+    RET: { t: 'Your returns', w: 4, h: 3, about: 'Time- and money-weighted returns from your transactions', make: pReturns },
+    REB: { t: 'Rebalance', w: 4, h: 3, about: 'Drift from your target weights and where new money goes', make: pRebal },
+    RISK: { t: 'Risk & stress tests', w: 4, h: 3, about: 'Sharpe, value at risk, worst month and crisis scenarios for your holdings', make: pRisk },
     INSC: { t: 'Insider clusters', w: 4, h: 3, link: true, about: 'Stocks where several insiders bought in the past month', make: pCluster },
   };
 };

@@ -11,6 +11,36 @@ PW.boot('about.html', async (main) => {
   el('div', { class: 'row' }, el('a', { class: 'btn primary', href: repo, target: '_blank', rel: 'noopener noreferrer' }, 'View the source on GitHub'),
     el('a', { class: 'btn', href: repo + '/issues', target: '_blank', rel: 'noopener noreferrer' }, 'Daily market reports'))));
 
+  // ---------- the case study ----------
+  const sec = (title, ...kids) => el('section', { class: 'card case' }, el('div', { class: 'eyebrow', text: title }), ...kids);
+  const dl = (rows) => el('div', { class: 'case-dl' }, rows.map(([h, t, trade]) => el('div', null, el('h3', { text: h }), el('p', { text: t }), trade ? el('p', { class: 'case-trade', text: 'Trade-off: ' + trade }) : null)));
+  main.append(el('div', { class: 'case-hero' },
+    el('figure', { class: 'case-demo' }, el('img', { src: 'media/demo.gif', alt: 'A tour of Market Manager: the opening animation, the Brief, the Desk and the portfolio reports', loading: 'lazy', width: 960, height: 540 }),
+      el('figcaption', { class: 'muted small', text: 'A one-minute tour: the home page, the Brief, the Desk’s three tabs and the portfolio reports.' }))),
+    el('div', { class: 'grid cols-2 section' },
+      sec('The problem', el('p', { text: 'Broker apps show your positions; market sites show the market. Neither puts the two together: what your ETFs really hold, how your money moves on a CPI morning, whether a deposit fixes or worsens your drift, how you are really doing after the timing of your deposits. The tools that do are expensive or built for professionals.' }),
+        el('p', { text: 'I wanted one place that tells the day’s market as a story, digs into any part of it like a terminal, and measures one portfolio the way a wealth platform would, for free and without handing my holdings to anyone.' })),
+      sec('What I built', el('ul', { class: 'case-list' }, [
+        'A nightly Python pipeline that fetches 15 free sources, cleans them and computes 70+ fields for about 8,800 US stocks and ETFs.',
+        'The Brief: the day told in ten chapters while the 503 S&P 500 companies move as one canvas of dots.',
+        'The Desk: three tabs, each an overview plus twelve panels; every panel flips to explain itself and expands into a full chart, table or calculator.',
+        'Portfolio analytics: time- and money-weighted returns from your transactions, rebalancing to targets, a risk report with stress tests, look-through exposure and event studies.',
+        'A screener, heat maps, calendars, insider trades and comparisons, all on a static site with $0 hosting.',
+      ].map((x) => el('li', { text: x }))))),
+    sec('Decisions and trade-offs', dl([
+      ['No server, no database', 'A scheduled GitHub Actions job writes JSON files and GitHub Pages serves them. Nothing to run, patch or pay for; the only lasting state is a git branch.', 'prices are from the close, plus a midday refresh, not live ticks.'],
+      ['Holdings never leave the browser', 'The portfolio, transactions and targets live in localStorage, and every portfolio calculation runs in the page. The pipeline only ever sees public market data.', 'no sync between devices, so there are backup and restore files instead.'],
+      ['Free sources, built to fail softly', 'Each source has retries, a time budget and a fallback (Google News to Yahoo Finance, for example). Spikes are cleaned, and stale data is labelled rather than hidden.', 'more code paths to test, which the 35 pipeline tests and the browser smoke test cover.'],
+      ['Two return measures, on purpose', 'Time-weighted return judges the investments and can be compared with the S&P 500; money-weighted return (IRR) is what your own deposits earned. They answer different questions, so both are shown.', 'transactions must be entered or imported for exact results; without them the page starts from cost basis and says so.'],
+      ['Hand-built charts, no framework', 'Plain JavaScript with SVG and canvas keeps the site small and fast. When the Brief stuttered on slower laptops, profiling showed 100–170 ms stalls from 503 SVG dots; moving them to one canvas removed every long task.', 'more code to own than a charting library.'],
+      ['Explain every number', 'Each Desk panel flips to show what it measures, how it is calculated and one fact from history. The methods are written out below.', 'more text to keep accurate as features change.'],
+    ])),
+    sec('What I would build next', el('ul', { class: 'case-list' }, [
+      'Tax-lot selection for sales (highest cost first) to show the tax effect of rebalancing.',
+      'Several accounts with different tax treatment (taxable, Roth, 401k) and asset location.',
+      'A monthly client-style PDF report built from the same numbers.',
+    ].map((x) => el('li', { text: x })))));
+
   // live numbers
   if (st) {
     const ok = (st.sources || []).filter((x) => x.ok).length;
@@ -41,7 +71,7 @@ PW.boot('about.html', async (main) => {
         node('GitHub Actions', 'Scheduled Python build', 'Runs after every close, again around noon, and as a backup in the evening. Fetches, checks for bad prints, computes 70+ fields per symbol and gathers headlines in about 11 minutes.'), arrow(),
         node('State branch', 'Daily history', 'Fundamentals, calendars, insider trades, change logs and one snapshot per day, kept as a single replaced commit.'), arrow(),
         node('GitHub Pages', 'Static site', 'JSON data files and per-symbol histories, served from a CDN. A market report is also posted as a GitHub issue.'), arrow(),
-        node('Your browser', 'The Desk and private analytics', 'The Desk tells the day as a story and runs a 24-panel terminal. Holdings live in localStorage; look-through, risk, event studies and the calculators run on your device.')),
+        node('Your browser', 'The Desk and private analytics', 'The Brief tells the day as a story; the Desk has three tabs and 27 panels. Holdings live in localStorage; look-through, risk, event studies and the calculators run on your device.')),
       el('p', { class: 'note', text: 'There is no server and no database: the pipeline writes files, the site reads them, and the only state that lasts between runs is a git branch.' })));
 
   // stack

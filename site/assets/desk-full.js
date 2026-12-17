@@ -418,5 +418,8 @@ window.DESK_FULL = function (DK) {
     MKT: fMarket, NEWS: fNews, FG: fFear, HEAT: fHeat, MOVE: fMovers, SECT: fSectors, CAL: fCal, WATCH: fWatch, EARN: fEarn, UVOL: fUvol, BRDT: fBreadth, RATE: fRates, ECO: fEcon,
     INSD: fInsiders, ANR: fAnalysts, HILO: fHilo, DVD: fDiv, SIG: fSignals, MIX: fMix, WHAT: fWhatIf, DEP: fDeposit, IDX: fContrib, CORR: fCorr, INSC: fCluster,
     CHK: () => H.pChecks(), INS: () => H.pInsights(),
+    RET: () => (v ? { say: 'Your returns, from your transactions.', body: PRO_UI.perfCard({ today }) } : needV('your returns')),
+    REB: () => (v ? { say: 'Rebalance to your targets.', body: PRO_UI.rebalCard({ v, S }) } : needV('rebalancing')),
+    RISK: () => (v ? { say: 'The full risk report.', body: PRO_UI.riskCard({ v }) } : needV('the risk report')),
   };
 };

@@ -423,6 +423,7 @@ const PF = (() => {
   async function prime(S) {
     const p = load();
     state.asof = S.asof;
+    state.S = S;
     if (!p || !p.positions.length) return null;
     state.v = value(p, S);
     try { state.lt = await lookThrough(state.v, S); } catch (e) { console.warn(e); }
