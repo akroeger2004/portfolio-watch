@@ -943,6 +943,7 @@
   let open = (() => { try { const a = JSON.parse(localStorage.getItem('pw.desk.open3')); if (Array.isArray(a) && a.length) return parseLay(a); } catch (e) { /* first visit */ } return parseLay(LAYOUTS.MORNING); })();
   let layoutName = localStorage.getItem('pw.desk.layout3') || 'MORNING';
   let maxed = null, dragging = null, addMenu = null;
+  const PANEL_PER = (() => { try { return JSON.parse(localStorage.getItem('pw.desk.per')) || {}; } catch (e) { return {}; } })();  // each panel's chosen period
   const openCodes = () => open.map((x) => x.c + (x.w ? ':' + x.w : ''));
   const saveOpen = () => { localStorage.setItem('pw.desk.open3', JSON.stringify(openCodes())); localStorage.setItem('pw.desk.layout3', layoutName); };
   function toolbar() {
@@ -958,17 +959,23 @@
   function panelNode(o, i) {
     const P = PANELS[o.c];
     let made;
-    try { made = P.make(); } catch (e) { console.error(e); made = { say: 'This panel could not load.', body: el('div') }; }
+    const perKey = P.periods ? (P.periods.some(([, k]) => k === PANEL_PER[o.c]) ? PANEL_PER[o.c] : P.periods[0][1]) : null;
+    try { made = P.make(perKey); } catch (e) { console.error(e); made = { say: 'This panel could not load.', body: el('div') }; }
+    const back = DK.backOf ? DK.backOf(o.c) : null;
     const w = o.w || P.w;
     const node = el('section', { class: 'pnl' + (maxed === o.c ? ' max' : ''), 'data-k': o.c, style: { viewTransitionName: 'pnl-' + o.c, animationDelay: `${i * 40}ms` } },
       el('div', { class: 'pnl-h', draggable: 'true', title: 'Drag to move' }, el('span', { class: 'ttl', text: P.t }),
+        P.periods ? el('div', { class: 'pnl-per', role: 'group', 'aria-label': 'Period' }, P.periods.map(([lab, k]) => el('button', { type: 'button', class: k === perKey ? 'on' : '', 'aria-pressed': String(k === perKey),
+          onclick: (e) => { e.stopPropagation(); PANEL_PER[o.c] = k; localStorage.setItem('pw.desk.per', JSON.stringify(PANEL_PER)); node.replaceWith(panelNode(o, i)); }, text: lab }))) : null,
+        back ? el('button', { type: 'button', class: 'flip', title: 'What this panel shows', 'aria-label': 'What this panel shows', onclick: () => node.classList.toggle('flipped') }, 'i') : null,
         P.link && link.sec ? el('span', { class: 'ltag', text: '● ' + (SHORT[link.sec] || link.sec).toUpperCase() }) : null,
         FULL[o.c] ? el('a', { class: 'pnl-go', href: FULL[o.c], title: 'Open the full page' }, '↗') : null,
         el('button', { type: 'button', class: 'ask', title: 'Ask Claude about this panel', onclick: () => DK.askWith(`On my Market Manager Desk (data from the ${S.asof} ${S.intraday ? 'midday refresh' : 'close'}), the ${P.t} panel${P.link && link.sec ? ` (linked to ${link.sec})` : ''} shows:\n` +
           [node.querySelector('.pnl-say'), node.querySelector('.pnl-b')].filter(Boolean).map((x) => x.innerText.trim()).join('\n').slice(0, 2400)) }, '✦'),
         el('button', { type: 'button', title: maxed === o.c ? 'Restore' : 'Expand', onclick: () => vt(() => { maxed = maxed === o.c ? null : o.c; renderTerm(); }) }, maxed === o.c ? '⤡' : '⤢'),
         el('button', { type: 'button', title: 'Close (+ ADD PANEL brings it back)', onclick: () => closePanel(o.c) }, '✕')),
-      made.say ? el('div', { class: 'pnl-say' }, made.say) : null, el('div', { class: 'pnl-b' }, made.body));
+      el('div', { class: 'pnl-face' }, el('div', { class: 'pnl-front' }, made.say ? el('div', { class: 'pnl-say' }, made.say) : null, el('div', { class: 'pnl-b' }, made.body)),
+        back ? el('div', { class: 'pnl-back' }, back) : null));
     node.style.setProperty('--w', String(w));
     node.style.setProperty('--h', String(P.h || 3));
     const h = node.firstChild;

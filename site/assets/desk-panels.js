@@ -152,16 +152,47 @@ window.DESK_PANELS = function (DK) {
     return out;
   }
 
+  // ---------- shared pieces for the richer panels ----------
+  const PERIODS = [['1D', 'chg'], ['1W', 'pw'], ['1M', 'pm'], ['YTD', 'pytd']];
+  const perWord = { chg: 'today', pw: 'this week', pm: 'this month', pytd: 'this year' };
+  function sparkOf(t, n, w, h) {  // a sparkline that fills in once the price history arrives
+    const box = el('span', { class: 'sp-box', style: { width: w + 'px', height: h + 'px' } });
+    PW.hist(t).then((x) => { if (x && x.c) box.replaceChildren(PW.spark(x.c.slice(-n), w, h)); }).catch(() => {});
+    return box;
+  }
+  function rangeBar(vals, now, label) {  // where the last price sits between the period's low and high
+    const ok = (vals || []).filter(isNum);
+    if (ok.length < 2 || !isNum(now)) return el('span', { class: 'rng' });
+    const lo = Math.min(...ok, now), hi = Math.max(...ok, now), f = (now - lo) / (hi - lo || 1);
+    return el('span', { class: 'rng', title: `${label || 'Range'}: ${fmt.num(lo, 2)} to ${fmt.num(hi, 2)}` }, el('i', { style: { left: (f * 100).toFixed(1) + '%' } }));
+  }
+  function dial(score, size) {  // a small half-circle dial, 0 to 100
+    const r = size / 2 - 4, cx = size / 2, cy = size / 2 + 2, a = Math.PI * (1 - Math.max(0, Math.min(100, score)) / 100);
+    const ex = cx + r * Math.cos(a), ey = cy - r * Math.sin(a);
+    const col = score < 25 ? 'var(--neg)' : score < 45 ? '#e3a27a' : score <= 55 ? '#EDE6D6' : score <= 75 ? '#a7dcc0' : 'var(--pos)';
+    return svg('svg', { viewBox: `0 0 ${size} ${size / 2 + 6}`, width: size, height: size / 2 + 6, class: 'dial', 'aria-hidden': 'true' },
+      svg('path', { d: `M${cx - r} ${cy}A${r} ${r} 0 0 1 ${cx + r} ${cy}`, class: 'dial-bg' }),
+      svg('path', { d: `M${cx - r} ${cy}A${r} ${r} 0 0 1 ${ex.toFixed(1)} ${ey.toFixed(1)}`, style: `stroke:${col}`, class: 'dial-v' }),
+      svg('circle', { cx: ex.toFixed(1), cy: ey.toFixed(1), r: 2.6, fill: '#EDE6D6' }));
+  }
+  const tipOn = (node, rows) => {
+    node.addEventListener('pointermove', (e) => PW.tip(e, ...rows()));
+    node.addEventListener('pointerleave', PW.untip);
+  };
+  const addMonth = (ym, k) => { let [y, m] = ym.split('-').map(Number); m += k; y += Math.floor((m - 1) / 12); m = (((m - 1) % 12) + 12) % 12 + 1; return y + '-' + String(m).padStart(2, '0'); };
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
   // ---------- panels ----------
   const GROUPS = [['Indices', ['^GSPC', '^IXIC', '^DJI', '^RUT', '^VIX']], ['Rates and the dollar', ['^TNX', 'DX-Y.NYB', 'EURUSD=X', 'JPY=X', 'GBPUSD=X']],
     ['Commodities', ['CL=F', 'NG=F', 'GC=F', 'SI=F', 'HG=F']], ['Crypto', ['BTC-USD', 'ETH-USD']], ['Futures', ['ES=F', 'NQ=F', 'YM=F', 'RTY=F']]];
-  function pMarket() {
+  function pMarket(per = 'chg') {
     const spx = g['^GSPC'] || {}, vix = g['^VIX'];
-    const rowOf = (x) => el('div', { class: 'q-row' }, el('span', { class: 'n', text: x.name.replace('Treasury yield', 'yield') }),
-      el('span', { class: 'p', text: x.s === '^TNX' ? fmt.num(x.price, 2) + '%' : fmt.price(x.price) }), chg(x.chg), PW.spark(x.spark || [], 74, 20));
+    const rowOf = (x) => el('div', { class: 'q-row mk-row' }, el('span', { class: 'n', text: x.name.replace('Treasury yield', 'yield') }),
+      el('span', { class: 'p', text: x.s === '^TNX' ? fmt.num(x.price, 2) + '%' : fmt.price(x.price) }), chg(x[per]), rangeBar(x.spark, x.price, 'Six-month range'));
     return {
-      say: el('span', null, `S&P 500 ${spx.chg >= 0 ? 'up' : 'down'} `, el('em', { text: fmt.pct(Math.abs(spx.chg), 2) }), vix ? `; the VIX ${vix.chg >= 0 ? 'rose' : 'fell'} to ${fmt.num(vix.price, 1)}.` : '.'),
-      body: el('div', null, GROUPS.map(([name, syms]) => { const rows = syms.filter((s) => g[s]).map((s) => rowOf(g[s])); return rows.length ? [sub(name), rows] : null; })),
+      say: el('span', null, `S&P 500 ${spx[per] >= 0 ? 'up' : 'down'} `, el('em', { text: fmt.pct(Math.abs(spx[per]), 2) }), ` ${perWord[per]}` + (vix ? `; the VIX at ${fmt.num(vix.price, 1)}.` : '.')),
+      body: el('div', null, el('div', { class: 'q-row mk-row mk-h' }, el('span'), el('span', { text: 'LAST' }), el('span', { text: perWord[per].toUpperCase() }), el('span', { text: '6-MONTH RANGE' })),
+        GROUPS.map(([name, syms]) => { const rows = syms.filter((s) => g[s]).map((s) => rowOf(g[s])); return rows.length ? [sub(name), rows] : null; })),
     };
   }
 
@@ -189,18 +220,42 @@ window.DESK_PANELS = function (DK) {
 
   function pFear() {
     if (!fg) return { say: 'Fear & Greed is unavailable today.', body: el('div') };
+    const histv = (fg.history || []).slice(-252).map((x) => x[1]);
     return {
       say: el('span', null, 'The index reads ', el('em', { text: `${Math.round(fg.score)}, ${fg.rating}` }), `: ${fg.score < fg.previous.close ? 'more fearful' : 'less fearful'} than yesterday (${Math.round(fg.previous.close)}).`),
-      body: el('div', { class: 'fg-wrap-d' }, PW.gauge(fg.score, 220), el('div', { class: 'fg-parts' },
-        fg.parts.map((p) => [el('span', { text: p.name }), el('b', { class: p.score < 45 ? 'neg' : p.score > 55 ? 'pos' : 'zer', text: String(Math.round(p.score)) })]))),
+      body: el('div', null,
+        el('div', { class: 'fg-top' }, el('div', { class: 'fg-big' }, dial(fg.score, 96), el('b', { text: String(Math.round(fg.score)) }), el('span', { text: fg.rating.toUpperCase() })),
+          el('div', { class: 'fg-line' }, el('span', { class: 'fg-cap', text: 'PAST YEAR · 50 = NEUTRAL' }), miniLine(histv, { lo: 0, hi: 100, ref: 50, h: 70 }))),
+        el('div', { class: 'fg-parts2' }, fg.parts.map((p) => el('div', { class: 'fg-p', title: p.about || p.name }, dial(p.score, 52), el('b', { text: String(Math.round(p.score)) }), el('span', { text: p.name }))))),
     };
   }
 
+  let mhP = null;
   function pHeat() {
     const list = members.filter((r) => inSec(r) && r.mcap > 0);
     const box = el('div', { class: 'mini-map', title: 'Click a company to open it' });
+    const tiles = [];
+    const dayLabel = el('span', { class: 'hr-d', text: fmt.date(S.asof).toUpperCase() });
+    const range = el('input', { type: 'range', min: '0', max: '0', value: '0', step: '1', 'aria-label': 'Day to show', disabled: true });
+    const play = el('button', { type: 'button', class: 'hr-play', title: 'Replay the last 60 trading days', disabled: true, text: '▶ REPLAY' });
+    const paintTile = (t, x) => {
+      const bg = isNum(x) ? heat(x) : '#1a2030';
+      t.node.style.background = bg; t.node.style.color = PW.inkOn(bg);
+      if (t.small) t.small.textContent = isNum(x) ? fmt.signedPct(x, 1) : '';
+    };
+    let mh = null, timer = null;
+    const show = (i) => { tiles.forEach((t) => paintTile(t, mh.chg[t.r.t] ? mh.chg[t.r.t][i] : null)); dayLabel.textContent = fmt.date(mh.dates[i]).toUpperCase(); range.value = String(i); };
+    const stop = () => { clearInterval(timer); timer = null; play.textContent = '▶ REPLAY'; };
+    play.addEventListener('click', () => {
+      if (!mh) return;
+      if (timer) { stop(); return; }
+      let i = +range.value >= mh.dates.length - 1 ? 0 : +range.value;
+      play.textContent = '❚❚ PAUSE';
+      timer = setInterval(() => { if (!box.isConnected) { stop(); return; } show(i); i += 1; if (i >= mh.dates.length) stop(); }, 160);
+    });
+    range.addEventListener('input', () => { if (mh) { stop(); show(+range.value); } });
     const after = () => {
-      const Wb = box.clientWidth || 500, Hb = box.clientHeight || 260;
+      const Wb = box.clientWidth || 500, Hb = box.clientHeight || 220;
       const groups = [];
       if (link.sec) groups.push({ k: link.sec, list: list.slice().sort(byCap) });
       else {
@@ -216,13 +271,21 @@ window.DESK_PANELS = function (DK) {
         PW.squarify(x.list.map((r) => r.mcap), R.x, R.y, R.w, R.h).forEach((b, j) => {
           const r = x.list[j];
           if (b.w < 1 || b.h < 1) return;
+          const small = b.w > 54 && b.h > 34 ? el('small', { text: fmt.signedPct(r.chg, 1) }) : null;
           const t = el('div', { role: 'link', tabindex: '-1', 'aria-label': `${r.t} ${fmt.signedPct(r.chg)}`, style: { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px', background: heat(r.chg), color: PW.inkOn(heat(r.chg)) } },
-            b.w > 30 && b.h > 14 ? r.t : '', b.w > 54 && b.h > 34 ? el('small', { text: fmt.signedPct(r.chg, 1) }) : null);
-          t.addEventListener('pointermove', (e) => PW.tip(e, el('div', { class: 't-head', text: `${r.t} · ${short(r.n)}` }), PW.tipRow('Today', fmt.signedPct(r.chg)), PW.tipRow('Market value', fmt.big(r.mcap, true))));
+            b.w > 30 && b.h > 14 ? r.t : '', small);
+          t.addEventListener('pointermove', (e) => PW.tip(e, el('div', { class: 't-head', text: `${r.t} · ${short(r.n)}` }), PW.tipRow(mh && +range.value < mh.dates.length - 1 ? fmt.date(mh.dates[+range.value]) : 'Today', fmt.signedPct(mh && mh.chg[r.t] ? mh.chg[r.t][+range.value] : r.chg)), PW.tipRow('Market value', fmt.big(r.mcap, true))));
           t.addEventListener('pointerleave', PW.untip);
           t.addEventListener('click', () => { PW.untip(); go(r.t); });
           box.append(t);
+          tiles.push({ r, node: t, small });
         });
+      });
+      if (!mhP) mhP = PW.optional('maphistory.json');
+      mhP.then((d) => {
+        if (!d || !d.dates || !d.dates.length) return;
+        mh = d;
+        range.max = String(d.dates.length - 1); range.value = range.max; range.disabled = false; play.disabled = false;
       });
     };
     const up = list.filter((r) => r.chg > 0).length, down = list.filter((r) => r.chg < 0).length;
@@ -231,35 +294,69 @@ window.DESK_PANELS = function (DK) {
     const tone = g['^GSPC'] && g['^GSPC'].chg < 0 ? secs[0] : secs[secs.length - 1];
     return {
       say: link.sec ? el('span', null, `${link.sec}: ${up} up, ${down} down; `, el('em', { text: heavy ? heavy.t : '' }), heavy ? ` mattered most (${fmt.signedPct(heavy.chg, 1)}).` : '.')
-        : el('span', null, `${up} up, ${down} down. `, el('em', { text: tone ? tone.name : '' }), ' set the tone. Click a company to open it.'),
-      body: box, after,
+        : el('span', null, `${up} up, ${down} down. `, el('em', { text: tone ? tone.name : '' }), ' set the tone. Replay the last 60 days below.'),
+      body: el('div', { class: 'heat-wrap' }, box, el('div', { class: 'hr-ctl' }, play, range, dayLabel)), after,
     };
   }
 
-  function pMovers() {
-    const list = members.filter(inSec);
-    const top = list.slice(-5).reverse(), bottom = list.slice(0, 5);
-    const row = (r) => {
-      const h = headline(r.t);
-      return el('div', { class: 'mv-item' }, el('div', { class: 'mv-row' }, tk(r.t),
-        bar(Math.abs(r.chg) * 10, r.chg >= 0 ? 'var(--pos)' : 'var(--neg)'), el('span', { class: 'c ' + pos(r.chg), style: { textAlign: 'right' }, text: fmt.signedPct(r.chg, 2) })),
-      h ? el('div', { class: 'mv-why' }, newsLink(h)) : null);
-    };
+  function pMovers(per = 'chg') {
+    const list = members.filter((r) => inSec(r) && isNum(r[per])).sort((a, b) => a[per] - b[per]);
     if (!list.length) return { say: 'No companies to show.', body: el('div') };
+    const top = list.slice(-4).reverse(), bottom = list.slice(0, 4);
+    const n = per === 'pytd' ? 250 : per === 'pm' ? 23 : 21;
+    const card = (r) => {
+      const h = headline(r.t);
+      return el('div', { class: 'mv-card' },
+        el('div', { class: 'mc-top' }, tk(r.t), el('b', { class: pos(r[per]), text: fmt.signedPct(r[per], 1) })),
+        el('div', { class: 'mc-mid' }, sparkOf(r.t, n, 92, 22), per === 'chg' && isNum(r.relvol) ? el('span', { class: 'mc-vol', title: 'Volume against its normal level', text: fmt.num(r.relvol, 1) + '× VOL' }) : el('span', { class: 'mc-vol', text: fmt.big(r.mcap, true) })),
+        el('div', { class: 'mc-why' }, h ? newsLink(h) : el('span', { text: short(r.n) })));
+    };
     return {
-      say: el('span', null, el('em', { text: top[0].t }), ` led (${fmt.signedPct(top[0].chg, 1)}); `, el('em', { text: bottom[0].t }), ` lagged (${fmt.signedPct(bottom[0].chg, 1)})` + (link.sec ? ` in ${link.sec.toLowerCase()}.` : '.')),
-      body: el('div', null, top.map(row), el('div', { style: { height: '8px' } }), bottom.map(row)),
+      say: el('span', null, el('em', { text: top[0].t }), ` led (${fmt.signedPct(top[0][per], 1)}); `, el('em', { text: bottom[0].t }), ` lagged (${fmt.signedPct(bottom[0][per], 1)}) ${perWord[per]}` + (link.sec ? ` in ${link.sec.toLowerCase()}.` : '.')),
+      body: el('div', { class: 'mv-cols' }, el('div', null, sub('Leaders'), top.map(card)), el('div', null, sub('Laggards'), bottom.map(card))),
     };
   }
 
   function pSectors() {
-    const secs = (M.sectors || []).filter((x) => isNum(x.chg)).map((x) => ({ k: x.name, avg: x.chg, etf: x.etf })).sort((a, b) => b.avg - a.avg);
+    const secs = (M.sectors || []).filter((x) => isNum(x.chg));
     if (!secs.length) return { say: 'Sector data is unavailable.', body: el('div') };
+    const sorted = secs.slice().sort((a, b) => b.chg - a.chg);
+    const rot = secs.filter((x) => x.rotation && x.rotation.length).map((x) => ({ x, trail: x.rotation.slice(-5) }));
+    const quad = (p) => (p.x >= 0 ? (p.y >= 0 ? 'Leading' : 'Weakening') : (p.y >= 0 ? 'Improving' : 'Lagging'));
+    const Wc = 340, Hc = 190;
+    const all = rot.flatMap((s) => s.trail.flatMap((p) => [Math.abs(p.x), Math.abs(p.y)]));
+    const lim = Math.max(4, ...all) * 1.08;
+    const X = (x) => Wc / 2 + (x / lim) * (Wc / 2 - 16), Y = (y) => Hc / 2 - (y / lim) * (Hc / 2 - 12);
+    const map = svg('svg', { viewBox: `0 0 ${Wc} ${Hc}`, class: 'rot', role: 'img', 'aria-label': 'Sector rotation: strength against momentum, last four weeks' },
+      svg('line', { x1: 0, x2: Wc, y1: Hc / 2, y2: Hc / 2, class: 'rot-ax' }), svg('line', { x1: Wc / 2, x2: Wc / 2, y1: 0, y2: Hc, class: 'rot-ax' }),
+      svg('text', { x: Wc - 4, y: 11, 'text-anchor': 'end', class: 'rot-q', text: 'LEADING' }), svg('text', { x: Wc - 4, y: Hc - 4, 'text-anchor': 'end', class: 'rot-q', text: 'WEAKENING' }),
+      svg('text', { x: 4, y: Hc - 4, class: 'rot-q', text: 'LAGGING' }), svg('text', { x: 4, y: 11, class: 'rot-q', text: 'IMPROVING' }));
+    const placed = rot.map(({ trail }) => { const l = trail[trail.length - 1]; return { x: X(l.x) - 4, y: Y(l.y) - 4, w: 8, h: 8 }; });
+    const hits = (b) => placed.some((q) => b.x < q.x + q.w && b.x + b.w > q.x && b.y < q.y + q.h && b.y + b.h > q.y);
+    const labelAt = (cx, cy, txt) => {
+      const w = txt.length * 5.8 + 2, h = 9;
+      for (const [dx, dy, anchor] of [[6, 3.5, 'start'], [-6, 3.5, 'end'], [0, -7, 'middle'], [0, 13, 'middle']]) {
+        const bx = anchor === 'start' ? cx + dx : anchor === 'end' ? cx + dx - w : cx - w / 2, by = cy + dy - 8;
+        const box = { x: bx, y: by, w, h };
+        if (!hits(box)) { placed.push(box); return { x: cx + dx, y: cy + dy, anchor }; }
+      }
+      return { x: cx + 6, y: cy + 3.5, anchor: 'start' };
+    };
+    rot.forEach(({ x, trail }) => {
+      const last = trail[trail.length - 1], on = link.sec === x.name;
+      map.append(svg('path', { d: 'M' + trail.map((p) => `${X(p.x).toFixed(1)} ${Y(p.y).toFixed(1)}`).join('L'), class: 'rot-trail' + (on ? ' on' : '') }));
+      trail.slice(0, -1).forEach((p) => map.append(svg('circle', { cx: X(p.x).toFixed(1), cy: Y(p.y).toFixed(1), r: 1.4, class: 'rot-pt' })));
+      const head = svg('g', { class: 'rot-head' + (on ? ' on' : ''), tabindex: '0', role: 'button', 'aria-label': `${x.name}: ${quad(last)}` },
+        svg('circle', { cx: X(last.x).toFixed(1), cy: Y(last.y).toFixed(1), r: 4 }), (() => { const L = labelAt(X(last.x), Y(last.y), x.etf); return svg('text', { x: L.x.toFixed(1), y: L.y.toFixed(1), 'text-anchor': L.anchor, text: x.etf }); })());
+      head.addEventListener('click', () => DK.setLink(link.sec === x.name ? null : x.name));
+      tipOn(head, () => [el('div', { class: 't-head', text: `${x.name} (${x.etf})` }), PW.tipRow('Quadrant', quad(last)), PW.tipRow('Today', fmt.signedPct(x.chg)), PW.tipRow('This month', fmt.signedPct(x.pm))]);
+      map.append(head);
+    });
+    const lead = rot.filter(({ trail }) => quad(trail[trail.length - 1]) === 'Leading').map(({ x }) => secName(x.name));
     return {
-      say: el('span', null, el('em', { text: secs[0].k }), ' held up best; ', el('em', { text: secs[secs.length - 1].k }), ' fell most. Click one to link the panels.'),
-      body: el('div', null, secs.map((s) => el('button', { type: 'button', class: 'mv-row sec-row' + (link.sec === s.k ? ' on' : ''), title: `Link the panels to ${s.k}`, onclick: () => DK.setLink(link.sec === s.k ? null : s.k) },
-        el('span', { class: 'sn', text: secName(s.k) }), bar(Math.abs(s.avg) * 30, s.avg >= 0 ? 'var(--pos)' : 'var(--neg)'),
-        el('span', { class: 'c ' + pos(s.avg), style: { textAlign: 'right' }, text: fmt.signedPct(s.avg, 2) })))),
+      say: el('span', null, lead.length ? ['Leading: ', el('em', { text: lead.slice(0, 3).join(', ') }), '. '] : 'No sector is leading. ', 'Today ', el('em', { text: sorted[0].name }), ' held up best. Click one to link the panels.'),
+      body: el('div', null, map, el('div', { class: 'sec-chips' }, sorted.map((s) => el('button', { type: 'button', class: 'sec-chip' + (link.sec === s.name ? ' on' : ''), title: `Link the panels to ${s.name}`, onclick: () => DK.setLink(link.sec === s.name ? null : s.name) },
+        el('span', { text: secName(s.name) }), el('b', { class: pos(s.chg), text: fmt.signedPct(s.chg, 2) }))))),
     };
   }
 
@@ -280,12 +377,21 @@ window.DESK_PANELS = function (DK) {
   }
   DK.upcoming = upcoming;
   function pCal() {
-    const rows = upcoming().slice(0, 10);
+    const rows = upcoming();
     const first = rows[0];
+    const dow = (new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7, start = PW.addDays(today, -dow);
+    const strip = el('div', { class: 'tl' }, ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'].map((x) => el('span', { class: 'tl-w', text: x })), Array.from({ length: 35 }, (_, k) => {
+      const d = PW.addDays(start, k), evs = rows.filter((e) => e.d === d), first = d.slice(8) === '01';
+      const col = el('div', { class: 'tl-d' + (k % 7 >= 5 ? ' we' : '') + (d === today ? ' now' : '') + (d < today ? ' past' : '') + (evs.length ? ' has' : '') },
+        el('b', { text: first ? MONTHS[+d.slice(5, 7) - 1].toUpperCase() : String(+d.slice(8)) }), el('div', { class: 'tl-ms' }, evs.slice(0, 3).map((e) => el('i', { class: 'tl-m tl-' + e.k }))));
+      if (evs.length) tipOn(col, () => [el('div', { class: 't-head', text: `${fmt.weekday(d)} ${fmt.date(d)}` }), ...evs.map((e) => el('div', { text: e.what }))]);
+      return col;
+    }));
     return {
-      say: first ? el('span', null, 'Next: ', el('em', { text: first.t }), ` on ${fmt.date(first.d)}, in ${Math.max(0, PW.daysBetween(today, first.d))} days.`) : 'A quiet calendar.',
-      body: el('div', null, rows.map((e) => el('div', { class: 'ev-row ev-' + e.k }, el('span', { class: 't', text: fmt.weekday(e.d) + ' ' + fmt.date(e.d) }),
-        e.k === 'econ' ? el('span', { text: e.what }) : el('span', null, tk(e.t), ' ' + e.what.replace(e.t + ' ', '')), el('span', { class: 'w', text: PW.daysBetween(today, e.d) + 'd' })))),
+      say: first ? el('span', null, 'Next: ', el('em', { text: first.t }), ` on ${fmt.date(first.d)}, ${((n) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`))(PW.daysBetween(today, first.d))}.`) : 'A quiet calendar.',
+      body: el('div', null, strip, el('div', { class: 'tl-key' }, el('span', { class: 'k-econ', text: 'economy' }), el('span', { class: 'k-earn', text: 'earnings' }), el('span', { class: 'k-div', text: 'dividends' })),
+        rows.slice(0, 8).map((e) => el('div', { class: 'ev-row ev-' + e.k }, el('span', { class: 't', text: fmt.weekday(e.d) + ' ' + fmt.date(e.d) }),
+          e.k === 'econ' ? el('span', { text: e.what }) : el('span', null, tk(e.t), ' ' + e.what.replace(e.t + ' ', '')), el('span', { class: 'w', text: PW.daysBetween(today, e.d) + 'd' })))),
     };
   }
 
@@ -295,8 +401,10 @@ window.DESK_PANELS = function (DK) {
     const best = list.slice().sort((a, b) => b.chg - a.chg)[0];
     return {
       say: el('span', null, el('em', { text: best.t }), ` is your watchlist’s best today (${fmt.signedPct(best.chg, 1)}).`),
-      body: el('div', null, list.map((r) => el('div', { class: 'q-row', style: { gridTemplateColumns: '60px 1fr 64px 64px' } }, tk(r.t),
-        el('span', { class: 'p', text: fmt.price(r.price) }), chg(r.chg), el('span', { class: 'c ' + pos(r.pytd), title: 'Year to date', text: fmt.signedPct(r.pytd, 0) })))),
+      body: el('div', { class: 'w-cards' }, list.map((r) => el('div', { class: 'w-card' },
+        el('div', { class: 'mc-top' }, tk(r.t), el('b', { class: pos(r.chg), text: fmt.signedPct(r.chg, 1) })),
+        el('div', { class: 'wc-px', text: fmt.price(r.price) }), sparkOf(r.t, 63, 132, 26),
+        el('div', { class: 'wc-meta' }, el('span', { title: 'Year to date', text: 'YTD ' + fmt.signedPct(r.pytd, 0) }), el('span', { title: 'Distance from the 52-week high', text: isNum(r.h52) ? fmt.signedPct(r.h52, 0) + ' from high' : '' }))))),
     };
   }
 
@@ -376,6 +484,33 @@ window.DESK_PANELS = function (DK) {
     const bp = (id) => (isNum(last(id)) && isNum(at(id)) ? Math.round((last(id) - at(id)) * 100) : null);
     const ten = last('DGS10'), two = last('DGS2'), spread = isNum(ten) && isNum(two) ? Math.round((ten - two) * 100) : null;
     const LAB = { DGS1MO: '1M', DGS3MO: '3M', DGS6MO: '6M', DGS1: '1Y', DGS2: '2Y', DGS5: '5Y', DGS10: '10Y', DGS30: '30Y' };
+    // the curve, month by month over the past year, with a slider and a replay
+    const dates = Array.from({ length: 13 }, (_, k) => PW.addDays(today, -30 * (12 - k)));
+    const frames = dates.map((d) => curveAt(d)), ids = M.curveIds || [];
+    const allY = frames.flat().filter(isNum);
+    const Wc = 320, Hc = 118, lo = Math.min(...allY) - 0.15, hi = Math.max(...allY) + 0.15;
+    const X = (i) => 16 + (i / Math.max(1, ids.length - 1)) * (Wc - 32), Y = (y) => Hc - 24 - ((y - lo) / (hi - lo || 1)) * (Hc - 36);
+    const pathOf = (vals) => 'M' + vals.map((y, i) => (isNum(y) ? `${X(i).toFixed(1)} ${Y(y).toFixed(1)}` : null)).filter(Boolean).join('L');
+    const ghost = svg('path', { d: pathOf(frames[0]), class: 'cv-ghost' }), live = svg('path', { d: pathOf(frames[12]), class: 'cv-live' });
+    const dots = ids.map((_, i) => svg('circle', { r: 2.6, class: 'cv-dot' }));
+    const chart = svg('svg', { viewBox: `0 0 ${Wc} ${Hc}`, class: 'mini-curve', role: 'img', 'aria-label': 'Treasury yield curve over the past year' },
+      [0.25, 0.5, 0.75].map((f) => svg('line', { x1: 16, x2: Wc - 16, y1: 12 + f * (Hc - 36), y2: 12 + f * (Hc - 36), class: 'cv-grid' })), ghost, live, ...dots,
+      ids.map((id, i) => svg('text', { x: X(i), y: Hc - 6, 'text-anchor': 'middle', class: 'mc-l', text: LAB[id] || id })),
+      svg('text', { x: Wc - 16, y: 10, 'text-anchor': 'end', class: 'mc-l', text: `${fmt.num(hi - 0.15, 2)}%` }), svg('text', { x: Wc - 16, y: Hc - 26, 'text-anchor': 'end', class: 'mc-l', text: `${fmt.num(lo + 0.15, 2)}%` }));
+    const lab = el('span', { class: 'hr-d' });
+    const range = el('input', { type: 'range', min: '0', max: '12', step: '1', value: '12', 'aria-label': 'Month to show' });
+    const play = el('button', { type: 'button', class: 'hr-play', text: '▶ A YEAR' });
+    let timer = null;
+    const show = (k) => {
+      live.setAttribute('d', pathOf(frames[k]));
+      frames[k].forEach((y, i) => { if (isNum(y)) { dots[i].setAttribute('cx', X(i).toFixed(1)); dots[i].setAttribute('cy', Y(y).toFixed(1)); } });
+      lab.textContent = k === 12 ? 'TODAY' : fmt.date(dates[k], { month: 'short', year: 'numeric' }).toUpperCase();
+      range.value = String(k);
+    };
+    const stop = () => { clearInterval(timer); timer = null; play.textContent = '▶ A YEAR'; };
+    play.addEventListener('click', () => { if (timer) { stop(); return; } let k = 0; play.textContent = '❚❚ PAUSE'; timer = setInterval(() => { if (!chart.isConnected) { stop(); return; } show(k); k += 1; if (k > 12) stop(); }, 420); });
+    range.addEventListener('input', () => { stop(); show(+range.value); });
+    show(12);
     const rows = [['3-month bill', 'DGS3MO'], ['2-year', 'DGS2'], ['10-year', 'DGS10'], ['30-year', 'DGS30'], ['Fed funds', 'DFF'], ['Junk-bond spread', 'BAMLH0A0HYM2']]
       .filter(([, id]) => isNum(last(id))).map(([n, id]) => el('div', { class: 'q-row', style: { gridTemplateColumns: '1fr 64px 70px' } },
         el('span', { class: 'n', text: n }), el('span', { class: 'p', text: fmt.num(last(id), 2) + '%' }),
@@ -383,8 +518,7 @@ window.DESK_PANELS = function (DK) {
     return {
       say: el('span', null, 'The 10-year yields ', el('em', { text: fmt.num(ten, 2) + '%' }), bp('DGS10') != null ? `, ${bp('DGS10') >= 0 ? 'up' : 'down'} ${Math.abs(bp('DGS10'))} bp in a month; ` : '; ',
         spread == null ? '' : spread < 0 ? `the curve is inverted by ${-spread} bp.` : `the 10-year is ${spread} bp above the 2-year.`),
-      body: el('div', null, curveSvg(curveAt(today), curveAt(ago30), (M.curveIds || []).map((id) => LAB[id] || id)),
-        el('div', { class: 'legend' }, el('span', { class: 'lg-now', text: 'today' }), el('span', { class: 'lg-then', text: 'a month ago' })), rows),
+      body: el('div', null, chart, el('div', { class: 'hr-ctl' }, play, range, lab), el('div', { class: 'legend' }, el('span', { class: 'lg-now', text: 'shown' }), el('span', { class: 'lg-then', text: 'a year ago' })), rows),
     };
   }
 
@@ -398,33 +532,39 @@ window.DESK_PANELS = function (DK) {
     return {
       say: el('span', null, cpi ? ['Inflation ', el('em', { text: ECO_FMT(cpi, lastPt(cpi)[1]) }), ` (${fmt.date(lastPt(cpi)[0], { month: 'short' })})`] : null,
         un ? [', unemployment ', el('em', { text: ECO_FMT(un, lastPt(un)[1]) }), '.'] : '.'),
-      body: el('div', null, list.map((e) => {
-        const p = e.points, z = p[p.length - 1], a = p.length > 1 ? p[p.length - 2] : null;
-        const d = a ? z[1] - a[1] : null;
-        return el('div', { class: 'eco-row', title: e.about || '' }, el('span', { class: 'n', text: e.name }), PW.spark(p.slice(-24).map((x) => x[1]), 64, 18),
-          el('span', { class: 'p', text: ECO_FMT(e, z[1]) }), el('span', { class: 'd', text: d == null ? '' : (d > 0 ? '▲' : d < 0 ? '▼' : '•') }),
-          el('span', { class: 'w', text: fmt.date(z[0], { month: 'short', year: '2-digit' }) }));
+      body: el('div', { class: 'eco-grid' }, list.map((e) => {
+        const p = e.points, z = p[p.length - 1], a = p.length > 1 ? p[p.length - 2] : null, d = a ? z[1] - a[1] : null;
+        return el('div', { class: 'eco-card', title: e.about || e.name }, el('span', { class: 'ec-n', text: e.name }),
+          el('div', { class: 'ec-v' }, el('b', { text: ECO_FMT(e, z[1]) }), el('span', { class: 'ec-d', text: d == null ? '' : d > 0 ? '▲' : d < 0 ? '▼' : '•' }), el('em', { text: fmt.date(z[0], { month: 'short', year: '2-digit' }) })),
+          miniLine(p.slice(-24).map((x) => x[1]), { h: 30 }));
       })),
     };
   }
 
   function pEarn() {
     if (!cal) return { say: 'The earnings calendar is unavailable.', body: el('div') };
-    const recent = cal.results.filter(([s, d]) => d >= PW.addDays(today, -7) && S.by[s] && (S.by[s].mcap || 0) >= 5e9 && inSec(S.by[s]))
-      .sort((a, b) => (S.by[b[0]].mcap || 0) - (S.by[a[0]].mcap || 0)).slice(0, 8);
+    const pts = cal.results.filter(([s, d, , , , sur, mv]) => d >= PW.addDays(today, -30) && S.by[s] && (S.by[s].mcap || 0) >= 2e9 && isNum(sur) && isNum(mv) && inSec(S.by[s]));
     const next = cal.earnings.filter(([s, d]) => d >= today && d <= PW.addDays(today, 7) && S.by[s] && (S.by[s].mcap || 0) >= 5e9 && inSec(S.by[s]))
-      .sort((a, b) => (S.by[b[0]].mcap || 0) - (S.by[a[0]].mcap || 0)).slice(0, 8);
-    const beats = recent.filter((x) => x[5] > 0).length, withEst = recent.filter((x) => isNum(x[5])).length;
-    const biggest = recent.filter((x) => isNum(x[6])).sort((a, b) => Math.abs(b[6]) - Math.abs(a[6]))[0];
+      .sort((a, b) => (S.by[b[0]].mcap || 0) - (S.by[a[0]].mcap || 0)).slice(0, 10);
+    const Wc = 340, Hc = 170, XL = 40, YL = 12;
+    const X = (x) => Wc / 2 + (Math.max(-XL, Math.min(XL, x)) / XL) * (Wc / 2 - 12), Y = (y) => Hc / 2 - (Math.max(-YL, Math.min(YL, y)) / YL) * (Hc / 2 - 12);
+    const sc = svg('svg', { viewBox: `0 0 ${Wc} ${Hc}`, class: 'scat', role: 'img', 'aria-label': 'Earnings surprise against the next-day move, last 30 days' },
+      svg('line', { x1: 0, x2: Wc, y1: Hc / 2, y2: Hc / 2, class: 'rot-ax' }), svg('line', { x1: Wc / 2, x2: Wc / 2, y1: 0, y2: Hc, class: 'rot-ax' }),
+      svg('text', { x: Wc - 4, y: 11, 'text-anchor': 'end', class: 'rot-q', text: 'BEAT · ROSE' }), svg('text', { x: Wc - 4, y: Hc - 4, 'text-anchor': 'end', class: 'rot-q', text: 'BEAT · FELL' }),
+      svg('text', { x: 4, y: 11, class: 'rot-q', text: 'MISSED · ROSE' }), svg('text', { x: 4, y: Hc - 4, class: 'rot-q', text: 'MISSED · FELL' }));
+    pts.forEach(([s, d, , , , sur, mv]) => {
+      const r = S.by[s], c = svg('circle', { cx: X(sur).toFixed(1), cy: Y(mv).toFixed(1), r: (2.2 + Math.min(4, Math.sqrt((r.mcap || 0) / 5e10) * 1.6)).toFixed(1), class: 'sc-dot ' + (mv >= 0 ? 'up' : 'down') });
+      tipOn(c, () => [el('div', { class: 't-head', text: `${s} · ${short(r.n)}` }), PW.tipRow('Reported', fmt.date(d)), PW.tipRow('Surprise', fmt.signedPct(sur, 1)), PW.tipRow('Next day', fmt.signedPct(mv, 1))]);
+      c.addEventListener('click', () => { PW.untip(); go(s, 'earnings'); });
+      sc.append(c);
+    });
+    const beats = pts.filter((x) => x[5] > 0), misses = pts.filter((x) => x[5] < 0);
+    const avg = (a) => (a.length ? a.reduce((t, x) => t + x[6], 0) / a.length : null);
     return {
-      say: recent.length ? el('span', null, `${beats} of ${withEst} big reports this week beat estimates` + (biggest ? '; ' : '.'), biggest ? el('em', { text: `${biggest[0]} ${fmt.signedPct(biggest[6], 1)}` }) : null, biggest ? ' was the biggest reaction.' : '')
-        : 'No big companies reported in the last week.',
-      body: el('div', null,
-        recent.length ? [sub('Reported this week'), recent.map(([s, d, w, eps, est, sur, mv]) => el('div', { class: 'er-row' }, tk(s), el('span', { class: 'w', text: fmt.date(d) }),
-          el('span', { class: isNum(sur) ? (sur >= 0 ? 'pos' : 'neg') : 'zer', text: isNum(sur) ? (sur >= 0 ? 'beat ' : 'missed ') + fmt.pct(Math.abs(sur), 0) : 'no estimate' }), chg(mv, 1)))] : null,
-        next.length ? [sub('Coming up'), next.map(([s, d, w]) => el('div', { class: 'er-row' }, tk(s), el('span', { class: 'w', text: fmt.weekday(d) + ' ' + fmt.date(d) }),
-          el('span', { class: 'zer', text: w === 'amc' ? 'after close' : w === 'bmo' ? 'before open' : '' }),
-          expo.has(s) && v ? el('span', { class: 'mine', text: (isSample ? 'sample ' : 'you ') + fmt.money(expo.get(s), 0) }) : el('span')))] : empty('No big reports in the next week.')),
+      say: pts.length ? el('span', null, el('em', { text: `${Math.round((beats.length / pts.length) * 100)}% of ${pts.length}` }), ' reports in 30 days beat. ',
+        isNum(avg(beats)) ? `Beats moved ${fmt.signedPct(avg(beats), 1)} on average the next day; misses ${fmt.signedPct(avg(misses), 1)}.` : '') : 'No reports with estimates in the last 30 days.',
+      body: el('div', null, sc, el('div', { class: 'sc-axes' }, el('span', { text: '← MISSED   SURPRISE   BEAT →' }), el('span', { text: 'NEXT-DAY MOVE ↕' })),
+        sub('Reporting in the next 7 days'), next.length ? el('div', { class: 'er-chips' }, next.map(([s, d, w]) => el('span', { class: 'er-chip' + (expo.has(s) && v ? ' mine' : '') }, tk(s), el('em', { text: `${fmt.weekday(d).slice(0, 3)}${w === 'amc' ? ' pm' : w === 'bmo' ? ' am' : ''}` })))) : empty('No big reports in the next week.')),
     };
   }
 
@@ -483,18 +623,46 @@ window.DESK_PANELS = function (DK) {
     };
   }
 
+  function incomeByMonth() {  // estimated: each holding's yearly dividend, paid on its usual rhythm from its last ex-date
+    if (!v) return null;
+    const info = new Map();
+    ((cal && cal.dividends) || []).forEach(([s, ex, amt, , ann]) => {
+      if (info.has(s) || !(amt > 0) || !(ann > 0)) return;
+      const k = ann / amt;
+      info.set(s, { ex, freq: [1, 2, 4, 12].reduce((a, f) => (Math.abs(f - k) < Math.abs(a - k) ? f : a), 4) });
+    });
+    const m0 = today.slice(0, 7), months = Array.from({ length: 12 }, (_, k) => addMonth(m0, k));
+    const out = months.map((ym) => ({ ym, total: 0, by: [] }));
+    v.rows.forEach((r) => {
+      const yearly = DK.yearlyIncome(r);
+      if (!(yearly > 0)) return;
+      const inf = info.get(r.s), anchor = ((inf && inf.ex) || (r.row && r.row.exdiv) || today).slice(0, 7), freq = inf ? inf.freq : 4, step = 12 / freq;
+      for (let k = -24; k <= 24; k++) {
+        const j = months.indexOf(addMonth(anchor, Math.round(k * step)));
+        if (j >= 0) { out[j].total += yearly / freq; out[j].by.push([r.s, yearly / freq]); }
+      }
+    });
+    return out;
+  }
   function pDiv() {
     const divs = (cal && cal.dividends) || [];
     const held = v ? new Map(v.rows.map((r) => [r.s, r])) : new Map();
     const mine = divs.filter(([s, ex]) => held.has(s) && ex >= today);
     const soon = divs.filter(([s, ex]) => ex >= today && ex <= PW.addDays(today, 10) && S.by[s] && (S.by[s].mcap || 0) >= 1e10 && inSec(S.by[s]))
-      .sort((a, b) => (S.by[b[0]].divy || 0) - (S.by[a[0]].divy || 0)).slice(0, 10);
+      .sort((a, b) => (S.by[b[0]].divy || 0) - (S.by[a[0]].divy || 0)).slice(0, 5);
     const annual = v ? v.rows.reduce((t, r) => t + DK.yearlyIncome(r), 0) : 0;
+    const months = incomeByMonth();
+    const max = months ? Math.max(...months.map((m) => m.total), 1) : 1;
+    const bars = months ? el('div', { class: 'inc' }, months.map((m) => {
+      const b = el('div', { class: 'inc-m' + (m.total ? '' : ' none') }, el('em', { text: m.total >= 1 ? fmt.money(m.total, 0) : '' }), el('i', { style: { height: Math.max(2, (m.total / max) * 100) + '%' } }), el('span', { text: MONTHS[+m.ym.slice(5) - 1].slice(0, 1) }));
+      tipOn(b, () => [el('div', { class: 't-head', text: `${MONTHS[+m.ym.slice(5) - 1]} ${m.ym.slice(0, 4)} · about ${fmt.money(m.total, 2)}` }), ...m.by.sort((x, y) => y[1] - x[1]).map(([s, x]) => PW.tipRow(s, fmt.money(x, 2)))]);
+      return b;
+    })) : null;
     return {
-      say: mine.length ? el('span', null, `${isSample ? 'The sample’s' : 'Your'} next dividend: `, el('em', { text: `${mine[0][0]} on ${fmt.date(mine[0][1])}` }), `, about ${fmt.money(mine[0][2] * held.get(mine[0][0]).sh, 2)}.`)
-        : v ? el('span', null, `${isSample ? 'The sample earns' : 'You earn'} about `, el('em', { text: fmt.money(annual, 0) + ' a year' }), ' in dividends at current rates.') : 'Upcoming ex-dividend dates for big companies.',
+      say: v ? el('span', null, `${isSample ? 'The sample earns' : 'You earn'} about `, el('em', { text: fmt.money(annual, 0) + ' a year' }), ` in dividends, ${fmt.pct((annual / v.total) * 100, 2)} of the value.`) : 'Upcoming ex-dividend dates for big companies.',
       body: el('div', null,
-        v ? [sub(`${isSample ? 'Sample' : 'Your'} dividends · about ${fmt.money(annual, 0)} a year`), mine.length ? mine.map(([s, ex, amt, pay]) => el('div', { class: 'dv-row mine' }, tk(s),
+        v ? [sub('Estimated income, next 12 months'), bars] : null,
+        v ? [sub('Your next ex-dates'), mine.length ? mine.slice(0, 4).map(([s, ex, amt]) => el('div', { class: 'dv-row mine' }, tk(s),
           el('span', { class: 'w', text: 'ex ' + fmt.date(ex) }), el('span', { class: 'p', text: fmt.money(amt, 3) + '/sh' }), el('span', { class: 'p', text: '≈ ' + fmt.money(amt * held.get(s).sh, 2) }))) : empty('No ex-dates for your holdings in the calendar yet.')] : null,
         sub('Big payers going ex-dividend soon'), soon.length ? soon.map(([s, ex, amt]) => el('div', { class: 'dv-row' }, tk(s), el('span', { class: 'w', text: 'ex ' + fmt.date(ex) }),
           el('span', { class: 'p', text: fmt.money(amt, 3) + '/sh' }), el('span', { class: 'p', text: fmt.pct(S.by[s].divy, 2) }))) : empty('None in the next ten days.')),
@@ -529,15 +697,19 @@ window.DESK_PANELS = function (DK) {
   }
   function pMix() {
     if (!v || !lt) return { say: 'Load a portfolio to compare its sectors with the S&P 500.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
-    const list = lt.sectors.filter((x) => x.pct >= 0.5);
+    const list = lt.sectors.filter((x) => x.pct >= 0.5 || (x.sp500 || 0) >= 0.5).sort((a, b) => Math.max(b.pct, b.sp500 || 0) - Math.max(a.pct, a.sp500 || 0));
     const max = Math.max(...list.map((x) => Math.max(x.pct, x.sp500 || 0)), 1);
     const over = list.filter((x) => isNum(x.sp500)).sort((a, b) => (b.pct - b.sp500) - (a.pct - a.sp500))[0];
     return {
       say: over ? el('span', null, 'Most overweight against the S&P 500: ', el('em', { text: over.name }), ` (${fmt.pct(over.pct, 1)} vs ${fmt.pct(over.sp500, 1)}).`) : 'Sector mix, counting what your ETFs hold.',
-      body: el('div', null, el('div', { class: 'legend' }, el('span', { class: 'lg-mine', text: isSample ? 'sample' : 'yours' }), el('span', { class: 'lg-sp', text: 'S&P 500' })),
-        list.map((x) => el('div', { class: 'mix-row' }, el('span', { class: 'n', text: SHORT[x.name] || x.name }),
-          el('div', { class: 'mix-bars' }, el('i', { class: 'mine', style: { width: (x.pct / max) * 100 + '%' } }), isNum(x.sp500) ? el('i', { class: 'sp', style: { width: (x.sp500 / max) * 100 + '%' } }) : null),
-          el('span', { class: 'p', text: fmt.pct(x.pct, 1) }), el('span', { class: 'w', text: isNum(x.sp500) ? fmt.pct(x.sp500, 1) : '–' })))),
+      body: el('div', { class: 'bf' }, el('div', { class: 'bf-row bf-h' }, el('span', { text: isSample ? 'SAMPLE' : 'YOURS' }), el('span'), el('span', { text: 'S&P 500' })),
+        list.map((x) => {
+          const d = isNum(x.sp500) ? x.pct - x.sp500 : null;
+          return el('div', { class: 'bf-row', title: d == null ? x.name : `${x.name}: ${d >= 0 ? 'over' : 'under'}weight by ${fmt.num(Math.abs(d), 1)} points` },
+            el('div', { class: 'bf-l' }, el('span', { text: fmt.pct(x.pct, 1) }), el('i', { style: { width: (x.pct / max) * 100 + '%' } })),
+            el('span', { class: 'bf-n' + (d == null ? '' : d > 2 ? ' over' : d < -2 ? ' under' : '') }, SHORT[x.name] || x.name),
+            el('div', { class: 'bf-r' }, el('i', { style: { width: ((x.sp500 || 0) / max) * 100 + '%' } }), el('span', { text: isNum(x.sp500) ? fmt.pct(x.sp500, 1) : '–' })));
+        })),
     };
   }
   let sensP = null;
@@ -623,13 +795,60 @@ window.DESK_PANELS = function (DK) {
       el('p', { class: 'pnl-note', text: 'Fractional shares at the last price; check your broker’s minimums and fees. The portfolio page has the full calculator.' })) };
   }
 
+  // ---------- the back of each panel: what it shows, how it is worked out, and one fact from history ----------
+  const safe = (fn) => { try { return fn(); } catch (e) { return null; } };
+  const BACK = {
+    MKT: { what: 'Where the main indices, rates, the dollar, commodities, crypto and futures closed, and how far each moved over the period you pick.', how: 'Closing prices from Yahoo Finance (or the midday refresh). The bar shows where the price sits between its lowest and highest close of the past six months.',
+      fact: () => { const c = M.spy.c.slice(-127), d = M.spy.dates.slice(-127); let lo = 0, hi = 0, li = 0, hiI = 0; for (let i = 1; i < c.length; i++) { const r = (c[i] / c[i - 1] - 1) * 100; if (r < lo) { lo = r; li = i; } if (r > hi) { hi = r; hiI = i; } } return `In the past six months the S&P 500’s worst day was ${fmt.signedPct(lo, 1)} on ${fmt.date(d[li])} and its best ${fmt.signedPct(hi, 1)} on ${fmt.date(d[hiI])}.`; } },
+    NEWS: { what: 'The headlines behind the day’s biggest moves, and a short market wrap.', how: 'Google News and Yahoo Finance feeds for the movers and the largest companies, filtered to stories that name the company and ranked toward ones that explain a move.' },
+    FG: { what: 'CNN’s Fear & Greed Index, from 0 (extreme fear) to 100 (extreme greed), and the seven readings it averages.', how: 'Taken from CNN’s published data each evening. Each dial is one component: momentum, price strength, breadth, options, volatility, junk-bond demand and safe-haven demand.',
+      fact: () => { const ix = new Map(M.spy.dates.map((d, i) => [d, i])), c = M.spy.c; const f = (fg.history || []).filter(([d, s]) => Math.abs(s - fg.score) <= 5 && ix.has(d) && ix.get(d) + 21 < c.length).map(([d]) => (c[ix.get(d) + 21] / c[ix.get(d)] - 1) * 100).filter(isNum); if (f.length < 5) return null; return `On ${f.length} days in the past two years the index read within five points of today. A month later the S&P 500 was higher after ${f.filter((x) => x > 0).length} of them, by ${fmt.signedPct(f.reduce((a, x) => a + x, 0) / f.length, 1)} on average. History, not a forecast.`; } },
+    HEAT: { what: 'Every S&P 500 company, sized by market value and colored by its move. The slider replays the last 60 trading days.', how: 'Daily changes from the closing prices; tiles are grouped by sector and laid out largest first.',
+      fact: () => { const tot = members.reduce((a, r) => a + (r.mcap || 0), 0), top = members.slice().sort(byCap).slice(0, 10).reduce((a, r) => a + (r.mcap || 0), 0); return `The ten largest companies are ${fmt.pct((top / tot) * 100, 0)} of the index’s total value, so a few names can steer the whole map.`; } },
+    MOVE: { what: 'The four biggest gainers and losers in the S&P 500 over the period you pick, each with a sparkline, volume against normal and the headline behind the move.', how: 'Changes from closing prices; sparklines from each stock’s daily closes; volume compared with its average.',
+      fact: () => `Today ${members.filter((r) => r.chg >= 5).length} S&P 500 stocks rose 5% or more and ${members.filter((r) => r.chg <= -5).length} fell 5% or more.` },
+    SECT: { what: 'Where each sector sits in its cycle: strength against the S&P 500 (across) and whether that strength is building (up), with a four-week trail.', how: 'The eleven Select Sector SPDR funds, measured weekly against the S&P 500. Leading and improving sectors have been gaining ground.',
+      fact: () => { const s = (M.sectors || []).filter((x) => isNum(x.pytd)).sort((a, b) => b.pytd - a.pytd); return s.length ? `This year ${s[0].name} leads (${fmt.signedPct(s[0].pytd, 1)}) and ${s[s.length - 1].name} trails (${fmt.signedPct(s[s.length - 1].pytd, 1)}).` : null; } },
+    CAL: { what: 'The next two weeks at a glance: economic releases, earnings from the companies you own (counting ETFs) and your ex-dividend dates.', how: 'Release dates from the Bureau of Labor Statistics and the Fed; earnings and dividends from Nasdaq’s calendars.',
+      fact: () => { const n = cal ? cal.econ.filter((e) => e.date >= today && e.date <= PW.addDays(today, 30)).length : 0; return n ? `${n} scheduled economic releases fall in the next 30 days.` : null; } },
+    WATCH: { what: 'The stocks you starred, with today’s move, a three-month sparkline, the year so far and the distance from the 52-week high.', how: 'Your watchlist lives only in this browser.' },
+    INS: { what: 'Plain-English readings of the day, worked out from the data.', how: 'Simple rules over breadth, highs and lows, Fear & Greed, rates, earnings and volume.' },
+    EARN: { what: 'Every big company that reported in the last 30 days: how much it beat or missed estimates (across) against how the stock moved the next day (up and down).', how: 'Results and estimates from Nasdaq’s earnings calendar; the move is the next session’s close against the one before the report. Larger dots are larger companies.',
+      fact: () => { const r = cal.results.filter(([s, , , , , sur, mv]) => S.by[s] && (S.by[s].idx || '').includes('S') && isNum(sur) && isNum(mv)); if (r.length < 20) return null; const up = r.filter((x) => x[5] > 0 && x[6] < 0).length, b = r.filter((x) => x[5] > 0).length; return `Of ${b} S&P 500 beats on file, ${up} still fell the next day: beating estimates is often already in the price.`; } },
+    UVOL: { what: 'Stocks over $1 billion trading at twice their normal volume or more.', how: 'Today’s volume against the stock’s average daily volume.' },
+    BRDT: { what: 'How many S&P 500 stocks are rising, above their 50- and 200-day averages, and at new highs or lows.', how: 'Counted each night from the members’ closing prices.' },
+    RATE: { what: 'Treasury yields across maturities. The slider and replay show the yield curve month by month over the past year.', how: 'Daily Treasury yields from the Federal Reserve’s FRED database.',
+      fact: () => { const a = M.fred.DGS10 || [], b = new Map((M.fred.DGS2 || []).map(([d, y]) => [d, y])); let lastInv = null; a.forEach(([d, y]) => { if (b.has(d) && y < b.get(d)) lastInv = d; }); return lastInv ? `The curve was last inverted (2-year above 10-year) on ${fmt.date(lastInv)} in the data on file.` : 'The 10-year has yielded more than the 2-year on every day in the data on file.'; } },
+    ECO: { what: 'The latest reading of each economic series, its direction and the past two years.', how: 'From the Federal Reserve’s FRED database; inflation is the change over a year.' },
+    INSD: { what: 'Open-market buys and sales by company insiders in the past week.', how: 'SEC Form 4 filings; each company is rechecked about once a week.' },
+    ANR: { what: 'Recent analyst rating and price-target changes.', how: 'Compared night to night from each company’s analyst figures.' },
+    HILO: { what: 'Stocks over $2 billion at new 52-week highs and lows.', how: 'Today’s close against the past year’s range.' },
+    DVD: { what: 'Your estimated dividend income month by month for the next year, your next ex-dates and big payers going ex soon.', how: 'Each holding’s yearly dividend, paid on its usual rhythm (monthly, quarterly…) starting from its last ex-date. An estimate: companies can change their dividends.',
+      fact: () => (v ? `At current rates ${isSample ? 'the sample' : 'your portfolio'} yields ${fmt.pct((v.rows.reduce((t, r) => t + DK.yearlyIncome(r), 0) / v.total) * 100, 2)} a year in dividends.` : null) },
+    SIG: { what: 'Counts for the screener’s one-click signals.', how: 'Simple rules over price, volume and fundamentals; click one for the list.' },
+    CHK: { what: 'Rule-based checks on your holdings: concentration, overlap, losses and trends.', how: 'Worked out in your browser from your holdings and what your ETFs hold. Facts, not advice.' },
+    MIX: { what: 'Your sectors, counting what your ETFs hold, mirrored against the S&P 500’s.', how: 'Each holding’s value split by sector, with ETFs looked through to their holdings. Bold names are over- or underweight by more than two points.',
+      fact: () => (lt ? `${lt.sectors.filter((x) => isNum(x.sp500) && x.pct > x.sp500).length} of your ${lt.sectors.length} sectors are heavier than in the S&P 500.` : null) },
+    WHAT: { what: 'How your holdings might respond if the market, rates or oil moved.', how: 'Each holding’s measured sensitivity over the past year, added together. A rough guide, not a forecast.' },
+    DEP: { what: 'How a new deposit would be split, and the mix afterwards.', how: 'Fractional shares at the last price.' },
+    PORT: { what: 'Your value, today’s change, since you started and your biggest companies.', how: 'Your holdings, priced at the close; everything stays in this browser.' },
+  };
+  DK.backOf = (c) => {
+    const b = BACK[c];
+    if (!b) return null;
+    const fact = b.fact ? safe(b.fact) : null;
+    return el('div', { class: 'bk' }, el('div', { class: 'bk-h', text: 'WHAT IT SHOWS' }), el('p', { text: b.what }), el('div', { class: 'bk-h', text: 'HOW IT IS WORKED OUT' }), el('p', { text: b.how }),
+      fact ? [el('div', { class: 'bk-h', text: 'FROM HISTORY' }), el('p', { class: 'bk-fact', text: fact })] : null,
+      el('button', { type: 'button', class: 'bk-back', onclick: (e) => e.currentTarget.closest('.pnl').classList.remove('flipped'), text: '← BACK TO THE DATA' }));
+  };
+
   Object.assign(DK, { SIGNALS, COLS, signalRows, openSignal, parseScreen, insights });
   return {
-    MKT: { t: 'Market monitor', w: 4, h: 3, about: 'Indices, rates, the dollar, commodities, crypto and futures', make: pMarket },
+    MKT: { t: 'Market monitor', w: 4, h: 3, periods: PERIODS, about: 'Indices, rates, the dollar, commodities, crypto and futures', make: pMarket },
     NEWS: { t: 'Headlines', w: 5, h: 3, link: true, about: 'Why the movers moved, and the market wrap', make: pNews },
     FG: { t: 'Fear & Greed', w: 3, h: 3, about: 'CNN’s index and its seven parts', make: pFear },
     HEAT: { t: 'S&P 500 heat', w: 5, h: 3, link: true, about: 'Every member sized by value, colored by the day', make: pHeat },
-    MOVE: { t: 'Movers', w: 4, h: 3, link: true, about: 'Biggest gainers and losers, with the headline behind each', make: pMovers },
+    MOVE: { t: 'Movers', w: 4, h: 3, link: true, periods: PERIODS, about: 'Biggest gainers and losers, with the headline behind each', make: pMovers },
     SECT: { t: 'Sectors', w: 3, h: 3, about: 'Click a sector to link the other panels to it', make: pSectors },
     PORT: { t: 'Portfolio', w: 5, h: 3, about: 'Your value, today’s change, since you started, top companies', make: pPort },
     CAL: { t: 'Coming up', w: 4, h: 3, about: 'Economic releases, your earnings and your dividends', make: pCal },
