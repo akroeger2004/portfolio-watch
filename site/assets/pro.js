@@ -50,40 +50,68 @@ const PRO = (() => {
   }
 
   // CSV: a simple format (date, type, symbol, shares, price, amount) or Fidelity's activity export
-  function parseTxCSV(text) {
+  function parseTxCSV(text, opts = {}) {
     const rows = PF.parseCSV(text).filter((r) => r.some((c) => String(c).trim()));
     if (!rows.length) return { tx: [], skipped: 0 };
     const hi = rows.findIndex((r) => r.some((c) => /date/i.test(c)) && r.some((c) => /action|type|transaction/i.test(c)));
     const head = (hi >= 0 ? rows[hi] : rows[0]).map((c) => String(c).trim().toLowerCase());
     const col = (re) => head.findIndex((h) => re.test(h));
-    const ci = { d: col(/date/), a: col(/^action|^type|transaction|activity/), s: col(/symbol|ticker/), sh: col(/quantity|shares/), px: col(/^price/), amt: col(/amount|net/) };
+    const ci = { d: col(/date/), a: col(/^action|^type|transaction|activity/), s: col(/symbol|ticker/), sh: col(/quantity|^shares$|^shares /), px: col(/price/), amt: col(/^amount|net amount|^amount \(|^net$/) };
+    if (ci.amt < 0) ci.amt = col(/amount/);
+    if (ci.sh < 0) ci.sh = col(/shares/);
     const iso = (x) => { const s = String(x).trim(); let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return `${m[1]}-${m[2]}-${m[3]}`; m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if (m) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`; return null; };
     const num = (x) => { const v = parseFloat(String(x).replace(/[$,\s]/g, '')); return isNum(v) ? v : null; };
-    const kind = (a) => {
+    const kind = (a, amt) => {  // Fidelity, Schwab and Vanguard action names
       const s = String(a).toUpperCase();
-      if (/REINVEST/.test(s)) return 'buy';
-      if (/BOUGHT|^BUY/.test(s)) return 'buy';
-      if (/SOLD|^SELL/.test(s)) return 'sell';
-      if (/DIVIDEND|INTEREST|DISTRIBUTION/.test(s)) return 'div';
-      if (/FEE|COMMISSION/.test(s)) return 'fee';
-      if (/WITHDRAW|DISBURSE|TRANSFER(RED)? OUT|DEBIT/.test(s)) return 'withdraw';
-      if (/DEPOSIT|CONTRIBUTION|TRANSFER|EFT|RECEIVED|ELECTRONIC FUNDS/.test(s)) return 'deposit';
+      if (/REINVEST/.test(s) && /DIVIDEND|INTEREST|CAP/.test(s)) return 'div';      // Schwab: the cash dividend that was reinvested
+      if (/REINVEST/.test(s)) return 'buy';                                         // the shares it bought
+      if (/BOUGHT|^BUY|PURCHASE/.test(s)) return 'buy';
+      if (/SOLD|^SELL|REDEMPTION/.test(s)) return 'sell';
+      if (/DIVIDEND|INTEREST|DISTRIBUTION|CAP(ITAL)? GAIN/.test(s)) return 'div';
+      if (/FEE|COMMISSION|ADR MGMT/.test(s)) return 'fee';
+      if (/WITHDRAW|DISBURSE|DEBIT|TRANSFER(RED)? OUT/.test(s)) return 'withdraw';
+      if (/DEPOSIT|CONTRIBUTION|TRANSFER|EFT|RECEIVED|ELECTRONIC FUNDS|MONEYLINK|FUNDS|ACH|WIRE/.test(s)) return amt != null && amt < 0 ? 'withdraw' : 'deposit';
       return null;
     };
+    const CASHSYM = /^(SPAXX|FDRXX|FZFXX|FCASH|SPRXX|FZDXX|CORE|VMFXX|SWVXX|SNVXX|SWGXX|CASH)/;
     const tx = []; let skipped = 0;
     rows.slice(hi >= 0 ? hi + 1 : 1).forEach((r) => {
-      const d = iso(r[ci.d]), t = kind(r[ci.a]), s = ci.s >= 0 ? String(r[ci.s] || '').trim().toUpperCase() : '', sh = ci.sh >= 0 ? num(r[ci.sh]) : null, px = ci.px >= 0 ? num(r[ci.px]) : null, amt = ci.amt >= 0 ? num(r[ci.amt]) : null;
+      const amt0 = ci.amt >= 0 ? num(r[ci.amt]) : null;
+      const d = iso(r[ci.d]), t = kind(r[ci.a], amt0), s = ci.s >= 0 ? String(r[ci.s] || '').trim().toUpperCase() : '', sh = ci.sh >= 0 ? num(r[ci.sh]) : null, px = ci.px >= 0 ? num(r[ci.px]) : null, amt = ci.amt >= 0 ? num(r[ci.amt]) : null;
       if (!d || !t) { skipped++; return; }
-      if (t === 'buy' || t === 'sell') { if (!s || !sh) { skipped++; return; } tx.push({ d, type: t, s, sh: Math.abs(sh), px: px ? Math.abs(px) : amt && sh ? Math.abs(amt / sh) : null }); }
+      if ((t === 'buy' || t === 'sell') && CASHSYM.test(s)) { skipped++; return; }  // sweeps into the cash fund are not trades
+      const acct = opts.acct || undefined;
+      if (t === 'buy' || t === 'sell') { if (!s || !sh) { skipped++; return; } tx.push({ d, type: t, s, sh: Math.abs(sh), px: px ? Math.abs(px) : amt && sh ? Math.abs(amt / sh) : null, acct }); }
       else if (amt == null) skipped++;
-      else tx.push({ d, type: t, s: t === 'div' && s ? s : undefined, amt: Math.abs(amt) });
+      else tx.push({ d, type: t, s: t === 'div' && s ? s : undefined, amt: Math.abs(amt), acct });
     });
     return { tx, skipped };
   }
 
+  // dividends paid while you held each stock or fund: shares held on each ex-date x the amount per share.
+  // Sources: each symbol's dividend history (hist/<s>.json "d", about 400 days) and the upcoming calendar.
+  // Returns { add: [...new dividend transactions], missing: [symbols with no dividend data] }
+  async function dividendTx(p, cal, today, H = null) {
+    const tx = txOf(p), have = new Set(tx.filter((t) => t.type === 'div').map((t) => `${t.s}|${t.d}`));
+    const syms = [...new Set(tx.filter((t) => t.type === 'buy').map((t) => t.s))], out = [];
+    if (!tx.length || !syms.length) return { add: out, missing: [] };
+    H = H || (await PW.hists(syms));
+    const sharesOn = (s, d) => tx.filter((t) => t.s === s && t.d < d).reduce((a, t) => a + (t.type === 'buy' ? t.sh : t.type === 'sell' ? -t.sh : 0), 0);
+    const events = {};
+    syms.forEach((s) => { ((H[s] && H[s].d) || []).forEach(([ex, amt, pay]) => { (events[s] = events[s] || new Map()).set(ex, [ex, amt, pay]); }); });
+    ((cal && cal.dividends) || []).forEach(([s, ex, amt, pay]) => { if (syms.includes(s)) (events[s] = events[s] || new Map()).set(ex, [ex, amt, pay]); });
+    syms.forEach((s) => (events[s] ? [...events[s].values()] : []).forEach(([ex, amt, pay]) => {
+      if (!(amt > 0) || ex > today || ex < tx[0].d) return;
+      const sh = sharesOn(s, ex), d = pay && pay <= today ? pay : ex;
+      if (sh > 1e-6 && !have.has(`${s}|${d}`)) out.push({ d, type: 'div', s, amt: +(sh * amt).toFixed(2), auto: true });
+    }));
+    return { add: out.sort((a, b) => a.d.localeCompare(b.d)), missing: syms.filter((s) => !events[s]) };
+  }
+
   // ---------- replay: value every trading day from the transactions ----------
-  async function performance(p) {
-    const tx = txOf(p);
+  const accounts = (p) => [...new Set([...(p.positions || []).map((x) => x.acct), ...txOf(p).map((t) => t.acct)].filter(Boolean))];
+  async function performance(p, opts = {}) {
+    const tx = txOf(p).filter((t) => !opts.acct || t.acct === opts.acct);
     if (!tx.length) return null;
     const D = await PW.dates();
     const syms = [...new Set(tx.filter((t) => t.s && (t.type === 'buy' || t.type === 'sell')).map((t) => t.s))];
@@ -154,8 +182,8 @@ const PRO = (() => {
       return { ...x, sh: sh[x.s] > 1e-9 ? sh[x.s] : 0, value, gain: value + x.proceeds + x.div - x.cost, contrib: x.contrib * 100 };
     }).sort((a, b) => b.gain - a.gain);
     // do the transactions add up to the holdings you entered?
-    const mismatch = (p.positions || []).map((x) => ({ s: x.s, have: x.sh, tx: sh[x.s] || 0 })).filter((x) => Math.abs(x.have - x.tx) > Math.max(0.001, x.have * 0.01))
-      .concat(holdNow.filter(([s]) => !(p.positions || []).some((x) => x.s === s)).map(([s, x]) => ({ s, have: 0, tx: x })));
+    const mismatch = (p.positions || []).filter((x) => !opts.acct || x.acct === opts.acct).map((x) => ({ s: x.s, have: x.sh, tx: sh[x.s] || 0 })).filter((x) => Math.abs(x.have - x.tx) > Math.max(0.001, x.have * 0.01))
+      .concat(holdNow.filter(([s]) => !(p.positions || []).some((x) => x.s === s && (!opts.acct || x.acct === opts.acct))).map(([s, x]) => ({ s, have: 0, tx: x })));
     return {
       ...out, start: out.dates[0], years: yrs, valueNow: V, netDeposits: net, gain: V - net, cash,
       twrTotal: twr, twrAnn: ann(twr), spyTotal: spyRet, spyAnn: ann(spyRet), mwr: irr == null ? null : irr * 100, mwrTotal: irr == null ? null : (Math.pow(1 + irr, yrs) - 1) * 100,
@@ -196,6 +224,63 @@ const PRO = (() => {
       sells: -rows.filter((x) => x.trade < -0.5).reduce((a, x) => a + x.trade, 0), realizes: rows.reduce((a, x) => a + x.gainOnSale, 0), maxDrift: Math.max(0, ...rows.map((x) => Math.abs(x.drift))) };
   }
 
+  // ---------- small pure helpers (tested in tests/finance_browser.py) ----------
+  // Pearson correlation of two return series, over the days both have a value; null if under `min` days
+  function corr(a, b, min = 40) {
+    const q = a.map((x, i) => [x, b[i]]).filter(([x, y]) => isNum(x) && isNum(y)); if (q.length < min) return null;
+    const mx = mean(q.map((z) => z[0])), my = mean(q.map((z) => z[1])); let c = 0, vx = 0, vy = 0;
+    q.forEach(([x, y]) => { c += (x - mx) * (y - my); vx += (x - mx) ** 2; vy += (y - my) ** 2; });
+    return vx && vy ? c / Math.sqrt(vx * vy) : null;
+  }
+  // raise the smallest values toward one even level with `amount` (water-filling); returns what each gets
+  function fillEven(values, amount) {
+    const vals = values.slice().sort((x, y) => x - y);
+    let level = vals[0] || 0, left = amount;
+    for (let i = 0; i < vals.length && left > 0; i++) {
+      const next = i + 1 < vals.length ? vals[i + 1] : Infinity, need = (next - level) * (i + 1);
+      if (need >= left) { level += left / (i + 1); left = 0; } else { left -= need; level = next; }
+    }
+    return values.map((x) => Math.max(0, level - x));
+  }
+
+  // ---------- asset classes ----------
+  const CLASSES = ['US stocks', 'International stocks', 'Bonds', 'Real estate', 'Cash'];
+  function classOf(row) {
+    if (!row) return 'US stocks';
+    const n = String(row.n || '').toLowerCase();
+    if (row.type === 'etf') {
+      if (/bond|treasur|aggregate|fixed income|muni|tips|corporate|income fund|duration/.test(n)) return 'Bonds';
+      if (/real estate|reit/.test(n)) return 'Real estate';
+      if (/international|ex-us|ex us|ex-u\.s|world ex|emerging|developed|europe|pacific|foreign|eafe|japan|china|global ex/.test(n)) return 'International stocks';
+      return 'US stocks';
+    }
+    if (row.ctry && row.ctry !== 'United States') return 'International stocks';
+    if (row.sec === 'Real Estate') return 'Real estate';
+    return 'US stocks';
+  }
+  function rebalanceClasses(v, targets, opts = {}) {
+    const extra = Math.max(0, +opts.add || 0), sell = !!opts.sell, total = v.total + extra;
+    const cls = CLASSES.map((c) => ({ c, value: c === 'Cash' ? v.cash : 0, tgt: +targets[c] || 0, rows: [] }));
+    const by = Object.fromEntries(cls.map((x) => [x.c, x]));
+    v.rows.forEach((r) => { if (isNum(r.value) && r.value > 0) { const k = classOf(r.row); by[k].value += r.value; by[k].rows.push(r); } });
+    cls.forEach((x) => { x.w = (x.value / v.total) * 100; x.want = (x.tgt / 100) * total; });
+    if (sell) cls.forEach((x) => { x.trade = x.c === 'Cash' ? 0 : x.want - x.value; });
+    else {
+      const gaps = cls.map((x) => (x.c === 'Cash' ? 0 : Math.max(0, x.want - x.value))), G = gaps.reduce((a, b) => a + b, 0);
+      cls.forEach((x, i) => { x.trade = G > 0 ? Math.min(gaps[i], (extra * gaps[i]) / G) : 0; });
+      const left = extra - cls.reduce((a, x) => a + x.trade, 0), tw = cls.filter((x) => x.c !== 'Cash').reduce((a, x) => a + x.tgt, 0);
+      if (left > 0.01 && tw) cls.forEach((x) => { if (x.c !== 'Cash') x.trade += (left * x.tgt) / tw; });
+    }
+    // inside each class, trades go to the holdings in proportion to their size
+    cls.forEach((x) => {
+      const sum = x.rows.reduce((a, r) => a + r.value, 0);
+      x.orders = x.rows.map((r) => ({ s: r.s, trade: sum ? (x.trade * r.value) / sum : 0, price: r.price })).filter((o) => Math.abs(o.trade) >= 0.5);
+      x.after = x.value + x.trade; x.wAfter = (x.after / total) * 100; x.drift = x.w - x.tgt; x.driftAfter = x.wAfter - x.tgt;
+      x.empty = x.c !== 'Cash' && !x.rows.length && x.trade > 0.5;
+    });
+    return { cls, total, sumT: cls.reduce((a, x) => a + x.tgt, 0) };
+  }
+
   // ---------- risk ----------
   async function risk(v) {
     const h = await PF.history(v, { days: 504 });
@@ -233,5 +318,41 @@ const PRO = (() => {
     return { you, spy, rf, h, sens, scenarios, start: h.dates[0] };
   }
 
-  return { TYPES, txOf, setTx, fromHoldings, sampleTx, parseTxCSV, performance, rebalance, risk };
+  // ---------- alerts: what needs a look on this visit ----------
+  const DKEY = 'pw.alerts.dismissed';
+  const dismissed = () => { try { return JSON.parse(localStorage.getItem(DKEY)) || {}; } catch (e) { return {}; } };
+  function dismiss(id, asof) { const d = dismissed(); d[id] = asof; localStorage.setItem(DKEY, JSON.stringify(d)); }
+  function alerts({ v, lt, S, cal, today, targets, band = 3 }) {
+    const out = [], add = (id, level, title, detail, href) => out.push({ id, level, title, detail, href });
+    const days = (d) => PW.daysBetween(today, d);
+    if (v) {
+      const held = new Map(v.rows.map((r) => [r.s, r]));
+      // earnings soon: what you hold, and the biggest companies inside your funds
+      const watchCo = new Map(v.rows.filter((r) => r.row && r.row.type === 'stock').map((r) => [r.s, `you hold ${PW.fmt.money(r.value, 0)}`]));
+      if (lt) lt.companies.slice(0, 8).forEach((c) => { if (!watchCo.has(c.s)) watchCo.set(c.s, `${PW.fmt.pct(c.pct, 1)} of your money, through your funds`); });
+      watchCo.forEach((why, s) => { const r = S.by[s]; if (r && r.earn && r.earn >= today && days(r.earn) <= 3) add('earn:' + s + r.earn, 'watch', `${s} reports ${days(r.earn) === 0 ? 'today' : days(r.earn) === 1 ? 'tomorrow' : `in ${days(r.earn)} days`}`, `${r.n}: ${why}.`, 'stock.html?t=' + s); });
+      ((cal && cal.dividends) || []).forEach(([s, ex, amt]) => { const r = held.get(s); if (r && ex >= today && days(ex) <= 5) add('div:' + s + ex, 'info', `${s} goes ex-dividend ${days(ex) === 0 ? 'today' : `in ${days(ex)} days`}`, `${PW.fmt.money(amt, 3)} a share, about ${PW.fmt.money(amt * r.sh, 2)} for your ${PW.fmt.num(r.sh, 3)} shares.`, 'calendar.html'); });
+      v.rows.forEach((r) => {
+        const row = r.row; if (!row) return;
+        if (isNum(row.chg) && Math.abs(row.chg) >= 4) add('mv:' + r.s, 'watch', `${r.s} ${row.chg > 0 ? 'rose' : 'fell'} ${PW.fmt.pct(Math.abs(row.chg), 1)} today`, `About ${PW.fmt.signedMoney(r.day, 0)} on your position.`, 'stock.html?t=' + r.s);
+        if (isNum(row.h52) && row.h52 <= -15) add('dd:' + r.s, 'info', `${r.s} is ${PW.fmt.pct(-row.h52, 0)} below its 52-week high`, `${PW.fmt.pct(r.weight, 1)} of your portfolio.`, 'stock.html?t=' + r.s);
+      });
+      if (targets && Object.keys(targets).length) {
+        const rb = rebalance(v, targets, { S });
+        const off = rb.rows.filter((x) => Math.abs(x.drift) > band).sort((a, b) => Math.abs(b.drift) - Math.abs(a.drift));
+        if (off.length) add('drift:' + off.map((x) => x.s).join(','), 'watch', `${off.length} holding${off.length > 1 ? 's are' : ' is'} outside your ±${band} pt band`, off.slice(0, 4).map((x) => `${x.s} ${x.drift > 0 ? '+' : '−'}${PW.fmt.num(Math.abs(x.drift), 1)} pts`).join(', ') + '.', 'portfolio.html#rebalance');
+      }
+      const cashW = (v.cash / v.total) * 100;
+      if (cashW >= 5) add('cash', 'info', `${PW.fmt.pct(cashW, 1)} of the portfolio is cash`, `${PW.fmt.money(v.cash, 0)} not invested.`, 'portfolio.html#rebalance');
+    }
+    PW.watch.list().forEach((t) => {
+      const r = S.by[t]; if (!r) return;
+      if (isNum(r.chg) && Math.abs(r.chg) >= 5) add('w:' + t, 'watch', `${t} on your watchlist ${r.chg > 0 ? 'jumped' : 'dropped'} ${PW.fmt.pct(Math.abs(r.chg), 1)}`, r.n, 'stock.html?t=' + t);
+      else if (r.nh === 1 || r.nl === 1) add('wh:' + t, 'info', `${t} on your watchlist hit a 52-week ${r.nh === 1 ? 'high' : 'low'}`, r.n, 'stock.html?t=' + t);
+    });
+    const d = dismissed(), asof = S.asof;
+    return out.filter((a) => d[a.id] !== asof).sort((a, b) => (a.level === b.level ? 0 : a.level === 'watch' ? -1 : 1));
+  }
+
+  return { TYPES, txOf, setTx, fromHoldings, sampleTx, parseTxCSV, performance, rebalance, risk, alerts, dismiss, dividendTx, accounts, CLASSES, classOf, rebalanceClasses, corr, fillEven };
 })();

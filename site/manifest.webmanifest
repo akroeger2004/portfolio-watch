@@ -1,15 +1,30 @@
 {
   "name": "Market Manager",
   "short_name": "Market Manager",
-  "description": "A personal Finviz-style view of the market and your portfolio, updated after every close.",
+  "description": "A personal market terminal: the day as a story, a desk to dig in, and portfolio analytics, updated after every close.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#04070d",
-  "theme_color": "#04070d",
+  "background_color": "#0B0F17",
+  "theme_color": "#0B0F17",
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

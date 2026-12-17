@@ -307,7 +307,7 @@ window.DESK_PANELS = function (DK) {
     const card = (r) => {
       const h = headline(r.t);
       return el('div', { class: 'mv-card' },
-        el('div', { class: 'mc-top' }, tk(r.t), el('b', { class: pos(r[per]), text: fmt.signedPct(r[per], 1) })),
+        el('div', { class: 'mc-top' }, el('span', { class: 'tk-live' }, tk(r.t), PW.liveBtn(r.t, { row: r, name: `${r.t} · ${short(r.n)}`, label: '' })), el('b', { class: pos(r[per]), text: fmt.signedPct(r[per], 1) })),
         el('div', { class: 'mc-mid' }, sparkOf(r.t, n, 92, 22), per === 'chg' && isNum(r.relvol) ? el('span', { class: 'mc-vol', title: 'Volume against its normal level', text: fmt.num(r.relvol, 1) + '× VOL' }) : el('span', { class: 'mc-vol', text: fmt.big(r.mcap, true) })),
         el('div', { class: 'mc-why' }, h ? newsLink(h) : el('span', { text: short(r.n) })));
     };
@@ -570,7 +570,7 @@ window.DESK_PANELS = function (DK) {
 
   let insData = null;
   function pInsiders() {
-    const body = el('div', null, empty('Loading insider trades…'));
+    const body = el('div', null, PW.skel(5));
     const sayEl = el('span', null, 'Open-market insider buys and sales, past week.');
     const fill = (d) => {
       const rows = ((d && d.rows) || []).filter(([s, dd, , , kind]) => dd >= PW.addDays(today, -7) && (kind === 'Buy' || kind === 'Sale') && inSec(S.by[s]));
@@ -782,13 +782,8 @@ window.DESK_PANELS = function (DK) {
       if (!tg) ok = false;
       else PRO.rebalance(v, tg, { add: amount, sell: false, S }).rows.forEach((x) => { if (x.trade > 0.005 && !add(x.s, x.trade)) ok = false; });
     } else if (dep.mode === 'balance') {  // raise the smallest positions toward an even level, smallest first
-      const vals = rows.map((r) => r.value).sort((a, b) => a - b);
-      let level = vals[0] || 0, left = amount;
-      for (let i = 0; i < vals.length && left > 0; i++) {
-        const next = i + 1 < vals.length ? vals[i + 1] : Infinity, need = (next - level) * (i + 1);
-        if (need >= left) { level += left / (i + 1); left = 0; } else { left -= need; level = next; }
-      }
-      rows.forEach((r) => { r.buy = Math.max(0, level - r.value); });
+      const buys = PRO.fillEven(rows.map((r) => r.value), amount);
+      rows.forEach((r, i) => { r.buy = buys[i]; });
     } else if (dep.mode === 'one') ok = add(dep.t, amount);
     else { const parts = parseSplit(dep.custom), tot = parts.reduce((a, q) => a + q[1], 0); if (!parts.length) ok = false; else parts.forEach(([s, w]) => { if (!add(s, (amount * w) / tot)) ok = false; }); }
     const before = v.total, after = v.total + (ok ? amount : 0);
@@ -868,14 +863,14 @@ window.DESK_PANELS = function (DK) {
   let corrP = null;
   function pCorr(per, n = 10, full = false) {
     const syms = v ? v.rows.filter((r) => isNum(r.value) && r.value > 0).slice(0, n).map((r) => r.s) : members.slice().sort(byCap).slice(0, Math.min(n, 12)).map((r) => r.t);
-    const box = el('div', { class: 'corr' }, empty('Measuring a year of daily moves…'));
+    const box = el('div', { class: 'corr' }, PW.skel(5, true));
     const sayEl = el('span', null, v ? `How ${isSample ? 'the sample’s' : 'your'} holdings move together.` : 'How the largest S&P 500 companies move together.');
     const key = syms.join(',');
     if (!corrP || corrP.key !== key) {
       corrP = { key, p: Promise.all(syms.map((s) => PW.hist(s).catch(() => null))).then((hs) => {
         const D = DK.D, n = D.length, start = Math.max(1, n - 252);
         const ret = hs.map((h) => { const c = h && h.c, o = []; for (let i = start; i < n; i++) o.push(c && isNum(c[i]) && isNum(c[i - 1]) && c[i - 1] ? c[i] / c[i - 1] - 1 : null); return o; });
-        const corr = (a, b) => { const q = a.map((x, i) => [x, b[i]]).filter(([x, y]) => isNum(x) && isNum(y)); if (q.length < 40) return null; const mx = q.reduce((t, z) => t + z[0], 0) / q.length, my = q.reduce((t, z) => t + z[1], 0) / q.length; let c = 0, vx = 0, vy = 0; q.forEach(([x, y]) => { c += (x - mx) * (y - my); vx += (x - mx) ** 2; vy += (y - my) ** 2; }); return vx && vy ? c / Math.sqrt(vx * vy) : null; };
+        const corr = (a, b) => PRO.corr(a, b);
         return syms.map((_, i) => syms.map((__, j) => (i === j ? 1 : corr(ret[i], ret[j]))));
       }) };
     }
@@ -904,7 +899,7 @@ window.DESK_PANELS = function (DK) {
 
   // ---------- insider cluster buys: several insiders buying the same stock within a month ----------
   function pCluster(per, full = false) {
-    const body = el('div', null, empty('Loading insider trades…'));
+    const body = el('div', null, PW.skel(5));
     const sayEl = el('span', null, 'Insider buys clustered in the past month.');
     const fill = (d) => {
       const from = PW.addDays(today, -30);
@@ -932,7 +927,7 @@ window.DESK_PANELS = function (DK) {
   let perfP = null, riskP = null;
   function pReturns() {
     if (!v) return { say: 'Load a portfolio to see your returns.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
-    const sayEl = el('span', null, 'Replaying your transactions…'), body = el('div');
+    const sayEl = el('span', null, 'Replaying your transactions…'), body = el('div', null, PW.skel(4, true));
     if (!PRO.txOf(PF.load()).length) {
       return { say: 'Add transactions to see your real returns.', body: el('div', null, el('p', { class: 'pnl-note', text: 'Your deposits, buys and sells give the time-weighted return (the investments’ record) and the money-weighted return on your own deposits.' }),
         el('button', { type: 'button', class: 'bk-back', onclick: async () => { PRO.setTx(await PRO.fromHoldings(PF.load())); location.reload(); }, text: 'START FROM MY HOLDINGS' }), ' ', el('a', { class: 'ch-cta', href: 'portfolio.html#performance', text: 'ADD TRANSACTIONS' })) };
@@ -968,7 +963,7 @@ window.DESK_PANELS = function (DK) {
   }
   function pRisk() {
     if (!v) return { say: 'Load a portfolio to see its risk.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
-    const sayEl = el('span', null, 'Measuring two years of daily moves…'), body = el('div');
+    const sayEl = el('span', null, 'Measuring two years of daily moves…'), body = el('div', null, PW.skel(5));
     if (!riskP) riskP = PRO.risk(v);
     riskP.then((R) => {
       const y = R.you, s = R.spy, worst = R.scenarios.find((x) => /2008/.test(x.name));
@@ -981,6 +976,16 @@ window.DESK_PANELS = function (DK) {
           el('div', { class: 'dv-track' }, el('span', { class: x.d >= 0 ? 'up' : 'down', style: { left: 0, width: (Math.abs(x.pct) / max) * 100 + '%' } })), el('span', { class: 'c ' + pos(x.d), text: fmt.signedMoney(x.d, 0) })))));
     }).catch((e) => { console.error(e); sayEl.replaceChildren('Could not load the price histories.'); });
     return { say: sayEl, body };
+  }
+
+  function pAlerts() {
+    const list = PRO.alerts({ v, lt, S, cal, today, targets: (PF.load() || {}).targets });
+    if (!list.length) return { say: 'Nothing needs a look today.', body: el('p', { class: 'pnl-note', text: 'Alerts cover earnings and ex-dividend dates for what you own (and the biggest companies inside your funds), drift from your targets, big moves and your watchlist.' }) };
+    return {
+      say: el('span', null, el('em', { text: `${list.length} thing${list.length > 1 ? 's' : ''}` }), ' to look at after the last close.'),
+      body: el('div', null, list.map((a) => el('div', { class: 'chk chk-' + (a.level === 'watch' ? 'watch' : 'info') }, el('i', { text: a.level === 'watch' ? '•' : 'i' }),
+        el('div', null, a.href ? el('a', { class: 'hl', href: a.href, text: a.title }) : el('b', { text: a.title }), el('span', { text: a.detail }))))),
+    };
   }
 
   // ---------- the back of each panel: what it shows, how it is worked out, and one fact from history ----------
@@ -1023,6 +1028,7 @@ window.DESK_PANELS = function (DK) {
     IDX: { what: 'Which companies added or subtracted the most points from the S&P 500 today, as a waterfall that sums to the index’s move.', how: 'Each company’s index weight (from State Street’s SPY holdings) times its move, in index points. “Other” is everyone else combined.',
       fact: () => { const w = idx.sp500, top = Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 10); return `The ten heaviest companies (${top.slice(0, 3).map((x) => x[0]).join(', ')}…) carry ${fmt.pct(top.reduce((a, x) => a + x[1], 0), 0)} of the index’s weight.`; } },
     CORR: { what: 'How closely each pair of holdings has moved together, day by day, over the past year.', how: 'The correlation of daily returns: 1 means they always moved together, 0 unrelated, below 0 opposite. Worked out in your browser from daily closes.' },
+    ALRT: { what: 'What needs a look on this visit: earnings and ex-dividend dates for what you own, drift outside your band, big moves and your watchlist.', how: 'Worked out after each close from your holdings, your targets, the calendars and the day’s prices. Dismiss them on the Portfolio page.' },
     RET: { what: 'Your real returns from your transactions: time-weighted (the investments’ own record, comparable with the S&P 500), money-weighted (the yearly rate your deposits earned) and gain by holding.', how: 'Every deposit, buy, sell and dividend replayed day by day at closing prices. Expand for the full report.' },
     REB: { what: 'How far each holding has drifted from the target weight you set, and where new money would go to close the gap.', how: 'Targets come from the Portfolio page; new money fills the largest shortfalls first, so nothing is sold. Expand to edit targets or trade back to target.' },
     RISK: { what: 'Risk measured on your current holdings: volatility, a bad day (95% value at risk), worst month, largest drop, and stress tests.', how: 'Two years of daily returns. Stress tests apply past crises’ S&P 500 falls and rate moves through each holding’s measured beta and rate sensitivity. Estimates, not forecasts.' },
@@ -1068,6 +1074,7 @@ window.DESK_PANELS = function (DK) {
     DEP: { t: 'Deposit planner', w: 4, h: 3, about: 'What a deposit does to your weights', make: pDeposit },
     IDX: { t: 'What moved the index', w: 4, h: 3, link: true, about: 'The companies that added or took the most S&P 500 points today', make: pContrib },
     CORR: { t: 'Moving together', w: 4, h: 3, about: 'How closely your holdings have moved together over the past year', make: pCorr },
+    ALRT: { t: 'Alerts', w: 4, h: 3, about: 'Earnings, ex-dates, drift, big moves and your watchlist', make: pAlerts },
     RET: { t: 'Your returns', w: 4, h: 3, about: 'Time- and money-weighted returns from your transactions', make: pReturns },
     REB: { t: 'Rebalance', w: 4, h: 3, about: 'Drift from your target weights and where new money goes', make: pRebal },
     RISK: { t: 'Risk & stress tests', w: 4, h: 3, about: 'Sharpe, value at risk, worst month and crisis scenarios for your holdings', make: pRisk },

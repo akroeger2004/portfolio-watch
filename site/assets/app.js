@@ -114,6 +114,7 @@ const PW = (() => {
         });
         const by = {};
         rows.forEach((o) => { by[o.t] = o; });
+        PW_ASOF.v = String(d.built || d.asof || '').replace(/[^0-9A-Za-z]/g, '');
         return { asof: d.asof, built: d.built, intraday: !!d.intraday, cols: d.cols, rows, by };
       });
     }
@@ -121,9 +122,11 @@ const PW = (() => {
   }
   function dates() { return json('hist/_dates.json'); }
   const histCache = new Map();
+  const PW_ASOF = { v: '' };  // set once the screener loads: the day's build, used to cache histories for that day
   function hist(sym) {
     if (!histCache.has(sym)) {
-      histCache.set(sym, fetch('data/hist/' + encodeURIComponent(sym) + '.json', { cache: 'no-cache' })
+      const v = PW_ASOF.v;
+      histCache.set(sym, fetch('data/hist/' + encodeURIComponent(sym) + '.json' + (v ? '?v=' + v : ''), { cache: v ? 'force-cache' : 'no-cache' })
         .then((r) => (r.ok ? r.json() : null)).catch(() => null));
     }
     return histCache.get(sym);
@@ -143,8 +146,7 @@ const PW = (() => {
   function saveSettings(s) { localStorage.setItem(SKEY, JSON.stringify(s)); applySettings(); }
   function applySettings() {
     const s = settings();
-    const dark = s.theme === 'dark' || (s.theme === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.dataset.theme = 'dark';  // one identity: the home page's ink and ivory everywhere
     document.documentElement.dataset.cvd = s.cvd ? '1' : '0';
   }
   const isDark = () => document.documentElement.dataset.theme === 'dark';
@@ -334,15 +336,13 @@ const PW = (() => {
 
   function openSettings() {
     const s = settings();
-    const theme = el('select', null, ['system', 'light', 'dark'].map((t) => el('option', { value: t, selected: s.theme === t, text: t[0].toUpperCase() + t.slice(1) })));
     const cvd = el('input', { type: 'checkbox', checked: s.cvd });
     const dlg = el('dialog', null,
       el('div', { class: 'dlg-head' }, el('h2', { text: 'Settings' }), el('button', { class: 'btn ghost', onclick: () => dlg.close() }, 'Close')),
       el('div', { class: 'dlg-body' },
-        el('p', null, el('label', null, 'Theme ', theme)),
         el('p', null, el('label', { class: 'check' }, cvd, 'Colorblind-safe colors (blue for gains, orange for losses)')),
         el('p', { class: 'muted small', text: 'Your holdings and settings are stored only in this browser. Use Backup on the Portfolio page to move them to another device.' })),
-      el('div', { class: 'dlg-foot' }, el('button', { class: 'btn primary', onclick: () => { saveSettings({ ...s, theme: theme.value, cvd: cvd.checked }); dlg.close(); redraw(); } }, 'Save')));
+      el('div', { class: 'dlg-foot' }, el('button', { class: 'btn primary', onclick: () => { saveSettings({ ...s, theme: 'dark', cvd: cvd.checked }); dlg.close(); redraw(); } }, 'Save')));
     dlg.addEventListener('close', () => dlg.remove());
     document.body.append(dlg);
     dlg.showModal();
@@ -682,6 +682,51 @@ const PW = (() => {
     return box;
   }
 
+  // numbers that count up into place the first time they appear (text like $30,403.66, -1.5%, 6,893)
+  function countUp(node, ms = 650) {
+    if (!node || node.dataset.counted || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const final = node.textContent, m = final.match(/-?[\d,]*\.?\d+/);
+    if (!m) return;
+    const target = parseFloat(m[0].replace(/,/g, '')), dec = (m[0].split('.')[1] || '').length, comma = m[0].includes(',');
+    if (!isFinite(target) || Math.abs(target) < 1e-9) return;
+    node.dataset.counted = '1';
+    const t0 = performance.now(), from = target * 0.82;
+    const fmtN = (x) => { const s = Math.abs(x).toFixed(dec); const [i, f] = s.split('.'); const ii = comma ? i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : i; return (x < 0 ? '-' : '') + ii + (f ? '.' + f : ''); };
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+      node.textContent = k < 1 ? final.replace(m[0], fmtN(from + (target - from) * e)) : final;
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  // an overview header for a page, in the Desk's style: eyebrow, headline, sentence, key numbers, one chart
+  function pageOverview({ eyebrow, title, deck, stats = [], chart = null }) {
+    const node = el('section', { class: 'pov' + (chart ? ' has-c' : '') }, el('div', { class: 'pov-a' }, el('div', { class: 'pov-eye', text: eyebrow }), el('h2', { class: 'pov-t', text: title }), deck ? el('p', { class: 'pov-d' }, deck) : null,
+      stats.length ? el('div', { class: 'pov-stats' }, stats.filter(Boolean).map(([l, v, sub, tint]) => el('div', null, el('span', { text: l }), el('b', { style: tint ? { color: tint } : null, text: v }), sub ? el('em', { text: sub }) : null))) : null),
+      chart ? el('div', { class: 'pov-c' }, chart) : null);
+    requestAnimationFrame(() => node.querySelectorAll('.pov-stats b').forEach((n) => countUp(n)));
+    return node;
+  }
+  // a small histogram: values grouped into bins, colored by side of zero
+  function histogram(values, { lo = -10, hi = 10, bins = 40, label = '' } = {}) {
+    const W = 360, H = 120, counts = new Array(bins).fill(0), w = (hi - lo) / bins;
+    values.forEach((v) => { if (!isNum(v)) return; const i = Math.max(0, Math.min(bins - 1, Math.floor((v - lo) / w))); counts[i]++; });
+    const max = Math.max(...counts, 1), bw = W / bins;
+    const node = svg('svg', { viewBox: `0 0 ${W} ${H + 18}`, class: 'pov-hist', role: 'img', 'aria-label': label });
+    counts.forEach((c, i) => { const mid = lo + (i + 0.5) * w, h = (c / max) * (H - 4); node.append(svg('rect', { x: (i * bw + 0.6).toFixed(1), y: (H - h).toFixed(1), width: (bw - 1.2).toFixed(1), height: h.toFixed(1), fill: mid < -0.05 ? css('--down-fill') : mid > 0.05 ? css('--up-fill') : css('--ink-3'), opacity: '.9' })); });
+    [lo, (lo + hi) / 2, hi].forEach((t, k) => node.append(svg('text', { x: k === 0 ? 0 : k === 2 ? W : W / 2, y: H + 14, 'text-anchor': k === 0 ? 'start' : k === 2 ? 'end' : 'middle', class: 'pov-ax', text: (t > 0 ? '+' : '') + t + '%' })));
+    return node;
+  }
+  // signed bars over time (e.g. weekly net insider buying)
+  function signedBars(values, { label = '', fmtV = (v) => v } = {}) {
+    const W = 360, H = 120, max = Math.max(...values.map((v) => Math.abs(v || 0)), 1), bw = W / values.length, mid = H / 2;
+    const node = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'pov-hist', role: 'img', 'aria-label': label }, svg('line', { x1: 0, x2: W, y1: mid, y2: mid, stroke: css('--line-2') }));
+    values.forEach((v, i) => { const h = (Math.abs(v || 0) / max) * (mid - 4); node.append(svg('rect', { x: (i * bw + 1).toFixed(1), y: (v >= 0 ? mid - h : mid).toFixed(1), width: (bw - 2).toFixed(1), height: Math.max(0.5, h).toFixed(1), fill: v >= 0 ? css('--up-fill') : css('--down-fill') })); });
+    return node;
+  }
+  // a placeholder outline while data arrives
+  const skel = (rows = 3, tall = false) => el('div', { class: 'skel', 'aria-hidden': 'true' }, tall ? el('i', { class: 'tall' }) : null, Array.from({ length: rows }, () => el('i')));
+
   function tickerLink(sym, label) {
     return el('a', { class: 'tick', href: 'stock.html?t=' + encodeURIComponent(sym), text: label || sym });
   }
@@ -841,7 +886,7 @@ const PW = (() => {
   return {
     watch, star, picker, findings, columns, ask: askClaude, icon, logo, PAGES, EXPLORE, exploreMenu, openSettings, AUTHOR,
     onFrame: (fn) => frameHooks.push(fn), onRender: (fn) => renderHooks.push(fn),
-    el, svg, append, fmt, cls, signed, isNum, todayISO, addDays, daysBetween,
+    el, svg, append, fmt, cls, signed, isNum, todayISO, addDays, daysBetween, countUp, skel, pageOverview, histogram, signedBars,
     json, optional, screener, dates, hist, hists, settings, saveSettings, isDark, css,
     boot, toast, copy, claude, tip, untip, tipRow, drawn, redraw,
     lineChart, spark, bars, gauge, squarify, heat, inkOn, table, seg, tickerLink, niceTicks,

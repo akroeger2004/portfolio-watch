@@ -68,7 +68,7 @@ PW.boot('portfolio.html', async (main) => {
       el('a', { class: 'btn small', href: 'compare.html?t=' + v.rows.map((r) => r.s).concat(['SPY']).join(','), text: 'Compare them' }))));
   const sparkCells = {};
   const cols = [
-    { key: 's', label: 'Symbol', fmt: (r) => PW.tickerLink(r.s) },
+    { key: 's', label: 'Symbol', fmt: (r) => el('span', { class: 'tk-live' }, PW.tickerLink(r.s), PW.liveBtn(r.s, { row: r.row, name: r.name, label: '' })) },
     { key: 'name', label: 'Name', cls: 'name', fmt: (r) => el('span', { title: r.name, text: r.name }) },
     { key: 'sh', label: 'Shares', num: true, fmt: (r) => fmt.num(r.sh, r.sh % 1 ? 3 : 0) },
     { key: 'price', label: 'Price', num: true, fmt: (r) => fmt.price(r.price) },
@@ -180,7 +180,9 @@ PW.boot('portfolio.html', async (main) => {
   }
   main.append(perfCard);
   // what a wealth platform reports: returns from your transactions, rebalancing to targets, risk and stress tests
-  main.append(PRO_UI.perfCard({ today }), PRO_UI.rebalCard({ v, S }), PRO_UI.riskCard({ v }));
+  main.append(PRO_UI.perfCard({ today, cal }), PRO_UI.rebalCard({ v, S }), PRO_UI.riskCard({ v }));
+  // the section bar and today's alerts, once every card is on the page
+  requestAnimationFrame(() => { const bar = PRO_UI.nav(main); if (bar) head.after(bar); head.after(PRO_UI.alertsCard({ v, lt, S, cal, today })); });
   let perfText = '';
   async function drawPerf() {
     const h = await PF.history(v, PERIOD_OPTS[perfPeriod]);
@@ -640,7 +642,7 @@ PW.boot('portfolio.html', async (main) => {
         list.length ? el('a', { class: 'btn small', href: 'screener.html#w=1&v=performance', text: 'Open in screener' }) : null)),
     list.length ? PW.table([
       { key: 'star', label: '', nosort: true, fmt: (r) => PW.star(r.t) },
-      { key: 't', label: 'Symbol', fmt: (r) => PW.tickerLink(r.t) },
+      { key: 't', label: 'Symbol', fmt: (r) => el('span', { class: 'tk-live' }, PW.tickerLink(r.t), PW.liveBtn(r.t, { row: r, name: r.n, label: '' })) },
       { key: 'n', label: 'Name', cls: 'name' },
       { key: 'price', label: 'Price', num: true, fmt: (r) => fmt.price(r.price) },
       { key: 'chg', label: 'Today', num: true, fmt: (r) => signed(r.chg) },

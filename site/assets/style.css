@@ -880,3 +880,79 @@ table th { font-family: var(--font-mono); letter-spacing: .08em; }
 .mk-live:hover { color: #EDE6D6; text-decoration: underline; text-underline-offset: 3px; }
 .ov-live { cursor: pointer; }
 .ov-live:hover .ov-v { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+
+/* ===== readability: no label under ~11px, a touch brighter dim text ===== */
+:root[data-theme="dark"] { --ink-2: #BBB5A9; --ink-3: #968F83; }
+.tile .label, .eyebrow, table th, .kbd, .key, .pill, .muted.small, .small, .note, .foot, .tile .foot, .chip, .seg button { font-size: max(11px, 1em); }
+.tile .label, table th { font-size: 11px; }
+.tile .foot, .note, .muted.small { font-size: 12px; }
+
+/* ===== one table style everywhere ===== */
+table.data { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+table.data th { font: 500 10.5px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line-2); background: var(--surface); position: sticky; top: 0; z-index: 1; white-space: nowrap; }
+table.data th.th-num, table.data td.num { text-align: right; }
+table.data td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.data tbody tr:hover td { background: var(--row-hover); }
+table.data th.sortable { cursor: pointer; }
+table.data th.sortable:hover, table.data th.sorted { color: var(--ink); }
+.table-wrap { overflow-x: auto; }
+
+/* ===== loading: placeholder outlines while data arrives ===== */
+.skel { display: grid; gap: 8px; padding: 4px 0; }
+.skel i { display: block; height: 12px; border-radius: 3px; background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface-3) 40%, var(--surface-2) 80%); background-size: 200% 100%; animation: skel 1.4s ease-in-out infinite; }
+.skel i:nth-child(2) { width: 86%; } .skel i:nth-child(3) { width: 64%; } .skel i.tall { height: 120px; }
+@keyframes skel { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel i { animation: none; } }
+
+/* the Portfolio page's section bar and alerts */
+.pf-nav { position: sticky; z-index: 40; display: flex; gap: 2px; overflow-x: auto; background: var(--page); border-bottom: 1px solid var(--line); margin: 0 -20px 14px; padding: 0 20px; scrollbar-width: none; }
+.pf-nav::-webkit-scrollbar { display: none; }
+.pf-nav a { font: 500 11.5px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); padding: 11px 10px 10px; white-space: nowrap; text-decoration: none; border-bottom: 1px solid transparent; }
+.pf-nav a:hover { color: var(--ink); text-decoration: none; }
+.pf-nav a.on { color: var(--ink); border-bottom-color: var(--ink); }
+.pro-alerts { margin-bottom: 14px; }
+.pa-none { padding: 2px 0; }
+.pa-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 6px 18px; }
+.pa { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.pa > i { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: var(--ink-3); }
+.pa-watch > i { background: var(--down); }
+.pa a, .pa b { display: block; font-weight: 650; color: var(--ink); }
+.pa span { display: block; font-size: 12.5px; color: var(--ink-2); }
+/* a quiet live-chart button beside a ticker */
+.tk-live { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tk-live .live-btn { padding: 2px 4px; border-color: transparent; opacity: .45; }
+tr:hover .tk-live .live-btn, .tk-live:hover .live-btn, .tk-live .live-btn:focus-visible { opacity: 1; border-color: var(--line-2); }
+
+/* overview headers on the Explore pages, in the Desk's style */
+.pov { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px 32px; padding: 24px 26px 22px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(180deg, rgba(237, 230, 214, .025), rgba(237, 230, 214, 0) 60%), var(--surface); }
+.pov.has-c { grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); align-items: end; }
+.pov-eye { font: 500 11px var(--font-mono); letter-spacing: .2em; color: var(--ink-3); }
+.pov-t { font: 400 clamp(24px, 2.4vw, 34px)/1.1 "Archivo Black", var(--font-display); letter-spacing: -.01em; margin: 8px 0 8px; color: var(--ink); }
+.pov-d { color: var(--ink-2); margin: 0; max-width: 900px; line-height: 1.5; }
+.pov-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-top: 18px; border-top: 1px solid var(--line); }
+.pov-stats > div { display: grid; gap: 3px; padding: 12px 14px 0 0; min-width: 0; }
+.pov-stats span { font: 500 10.5px var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pov-stats b { font: 400 20px "Archivo Black", var(--font-display); color: var(--ink); white-space: nowrap; }
+.pov-stats em { font: 500 11.5px var(--font-mono); font-style: normal; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pov-ch { font: 500 10.5px var(--font-mono); letter-spacing: .14em; color: var(--ink-3); margin-bottom: 6px; }
+.pov-hist { width: 100%; height: auto; display: block; }
+.pov-ax { font: 500 10px var(--font-mono); fill: var(--ink-3); }
+@media (max-width: 900px) { .pov.has-c { grid-template-columns: minmax(0, 1fr); } .pov { padding: 18px 16px; } }
+/* phones */
+@media (max-width: 760px) {
+  .live-back { padding: 0; }
+  .live { width: 100vw; height: 100dvh; border-radius: 0; border: 0; }
+  .live-h { flex-wrap: wrap; padding: 10px 12px; gap: 8px; }
+  .live-h > div:first-child { min-width: 0; flex: 1; }
+  .live-t { font-size: 18px; }
+  .live-s { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live-ext { display: none; }
+  .live-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .live-side { max-width: 100vw; }
+}
+@media (max-width: 480px) {
+  .topbar .search { display: none; }
+  .topbar .brand-name { letter-spacing: .14em; }
+  .topbar-in { gap: 10px; padding: 0 12px; }
+  .pf-nav { margin: 0 -12px 12px; padding: 0 12px; }
+}

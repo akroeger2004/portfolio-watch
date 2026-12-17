@@ -166,4 +166,19 @@ PW.boot('compare.html', async (main) => {
 
   PW.claude.page = () => 'I am on the Compare page. ' + notes;
   update();
+
+  // ---------- the overview header ----------
+  {
+    const rows = syms.map((t) => S.by[t]).filter(Boolean);
+    const head = main.querySelector('.page-head');
+    if (head && rows.length > 1) {
+      const by = (k) => rows.filter((r) => isNum(r[k])).sort((a, b) => b[k] - a[k]);
+      const ytd = by('pytd'), yr = by('py'), vol = rows.filter((r) => isNum(r.vol1m)).sort((a, b) => a.vol1m - b.vol1m);
+      head.after(PW.pageOverview({ eyebrow: `COMPARING ${rows.length}`,
+        title: ytd.length ? `${ytd[0].t} leads this year (${fmt.signedPct(ytd[0].pytd, 1)}); ${ytd[ytd.length - 1].t} trails (${fmt.signedPct(ytd[ytd.length - 1].pytd, 1)}).` : 'Side by side.',
+        deck: 'Performance from a common start, return against risk, how closely they move together, and the key numbers side by side.',
+        stats: [yr.length ? ['Best, 1 year', fmt.signedPct(yr[0].py, 1), yr[0].t, PW.css(yr[0].py >= 0 ? '--up' : '--down')] : null, yr.length ? ['Worst, 1 year', fmt.signedPct(yr[yr.length - 1].py, 1), yr[yr.length - 1].t, PW.css(yr[yr.length - 1].py >= 0 ? '--up' : '--down')] : null,
+          vol.length ? ['Steadiest', fmt.pct(vol[0].vol1m, 1), `${vol[0].t}, monthly volatility`] : null, vol.length ? ['Most volatile', fmt.pct(vol[vol.length - 1].vol1m, 1), vol[vol.length - 1].t] : null] }));
+    }
+  }
 });

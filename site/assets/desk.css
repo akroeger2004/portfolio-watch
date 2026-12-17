@@ -969,3 +969,12 @@ svg.fx-scat { width: 100%; height: auto; display: block; overflow: visible; }
 .pnl.max .pro-card { background: none; border: 0; padding: 0; box-shadow: none; }
 .pnl.max .pro-card .card-head h2 { display: none; }
 .pnl.max .tile { background: #0E131C; }
+
+/* ===== readability on the Desk: no label under ~10.5px, brighter dim text ===== */
+body.desk { --dim: #A7A194; --faint: #968F83; }
+.ov-l, .ov-sh span, .ov-sh em, .fx-h, .pnl-sub, .tl-w, .mk-h span, .mc-vol, .rot-q, .dw-h span, .an-key, .tl-key, .sc-axes, .fg-cap, .bk-h, .hr-ctl, .dep-ctl2 label > span, .inc-m em, .inc-m span, .live-gh { font-size: 10.5px !important; }
+.pnl-h .ttl { font-size: 11.5px; }
+.pnl-h .pnl-per button { font-size: 10.5px; }
+.ov-s, .mc-why, .ec-n, .fg-p span, .cl-sub, .dw-row, .wf-row, .an-row2, .q-row, .er-chip, .tl-d b { font-size: max(11.5px, 1em); }
+.pnl.max table.data td { padding: 7px 10px; }
+.skel i { background: linear-gradient(90deg, #121823 0%, #1a2130 40%, #121823 80%); background-size: 200% 100%; }

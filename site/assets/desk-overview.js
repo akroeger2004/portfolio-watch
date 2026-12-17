@@ -171,7 +171,9 @@ window.DESK_OVERVIEW = function (DK) {
   function build(name) {
     let node;
     try { node = name === 'PORTFOLIO' ? portfolio() : name === 'MACRO' ? macro() : market(); } catch (e) { console.error(e); node = el('div', { class: 'ov-grid' }, head('OVERVIEW', 'This overview could not load.', null)); }
-    return el('section', { class: 'ov', 'aria-label': 'Overview' }, node);
+    const sec = el('section', { class: 'ov', 'aria-label': 'Overview' }, node);
+    requestAnimationFrame(() => sec.querySelectorAll('.ov-v, .ov-total b').forEach((n) => PW.countUp(n)));
+    return sec;
   }
   return { build };
 };

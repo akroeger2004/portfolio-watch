@@ -119,7 +119,7 @@ window.DESK_VIEWS = function (DK) {
       `beta ${fmt.num(r.beta, 2)}, RSI ${fmt.num(r.rsi, 0)}, dividend yield ${fmt.pct(isEtf ? r.yld : r.divy, 2)}.`;
     const view = el('section', { class: 'sec-view', role: 'dialog', 'aria-label': `${t} view`, 'data-t': t },
       el('div', { class: 'sv-h' }, el('div', null, el('div', { class: 'sv-t' }, t, ' ', PW.star(t)), el('div', { class: 'sv-n', text: `${r.n} · ${isEtf ? (r.ind || 'ETF') : (r.sec || '') + ' · ' + (r.ind || '')}` })),
-        el('div', { class: 'sv-px', text: '$' + fmt.price(r.price) }), el('div', { class: 'sv-chg ' + pos(r.chg), text: fmt.signedPct(r.chg) + ' today' }),
+        el('div', { class: 'sv-px', text: '$' + fmt.price(r.price) }), el('div', { class: 'sv-chg ' + pos(r.chg), text: fmt.signedPct(r.chg) + ' today' }), PW.liveBtn(t, { row: r, name: `${t} · ${r.n}`, label: 'LIVE CHART' }),
         el('button', { class: 'dk-btn claude', type: 'button', title: `Ask Claude about ${t}`, onclick: () => DK.askWith(askText()) }, '✦ ASK'), escBtn()),
       tabBar, content);
     show(view);

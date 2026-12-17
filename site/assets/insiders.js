@@ -193,4 +193,20 @@ PW.boot('insiders.html', async (main) => {
   draw();
   if (company) showCompany(company);
   PW.claude.page = () => 'I am on the Insider trades page.\n' + notes.join('\n');
+
+  // ---------- the overview header ----------
+  {
+    const from = PW.addDays(PW.todayISO(), -30), rows = (feed.rows || []).filter(([, d, , , k]) => d >= from && (k === 'Buy' || k === 'Sale'));
+    const sum = (k) => rows.filter((r) => r[4] === k).reduce((a, r) => a + (r[6] || 0), 0), money = (x) => (x >= 1e9 ? '$' + fmt.num(x / 1e9, 2) + 'B' : x >= 1e6 ? '$' + fmt.num(x / 1e6, 1) + 'M' : fmt.money(x, 0));
+    const by = new Map(); rows.filter((r) => r[4] === 'Buy').forEach((r) => { const q = by.get(r[0]) || new Set(); q.add(r[2]); by.set(r[0], q); });
+    const clusters = [...by.values()].filter((q) => q.size >= 2).length, topBuy = rows.filter((r) => r[4] === 'Buy').sort((a, b) => b[6] - a[6])[0];
+    const weeks = Array.from({ length: 13 }, (_, i) => { const a = PW.addDays(PW.todayISO(), -7 * (13 - i)), b = PW.addDays(a, 7); return (feed.rows || []).filter(([, d, , , k]) => d >= a && d < b && (k === 'Buy' || k === 'Sale')).reduce((t, r) => t + (r[4] === 'Buy' ? 1 : -1) * (r[6] || 0), 0); });
+    const head = main.querySelector('.page-head');
+    if (head) head.after(PW.pageOverview({ eyebrow: 'INSIDERS · THE LAST 30 DAYS',
+      title: `Insiders sold ${money(sum('Sale'))} and bought ${money(sum('Buy'))}.`,
+      deck: 'Selling is routine (pay, taxes, planned sales); buying with their own money, especially by several insiders at once, is rarer and worth a look.',
+      stats: [['Bought', money(sum('Buy')), `${rows.filter((r) => r[4] === 'Buy').length} trades`, PW.css('--up')], ['Sold', money(sum('Sale')), `${rows.filter((r) => r[4] === 'Sale').length} trades`, PW.css('--down')],
+        ['Clusters', String(clusters), '2+ insiders buying one stock'], topBuy ? ['Biggest buy', money(topBuy[6]), topBuy[0]] : null],
+      chart: el('div', null, el('div', { class: 'pov-ch', text: 'NET BUYING BY WEEK · 13 WEEKS' }), PW.signedBars(weeks, { label: 'Weekly net insider buying' })) }));
+  }
 });

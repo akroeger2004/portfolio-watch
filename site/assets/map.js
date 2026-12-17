@@ -254,4 +254,19 @@ PW.boot('map.html', async (main) => {
     draw();
   }
   PW.drawn(() => { draw(); });
+
+  // ---------- the overview header ----------
+  {
+    const mem = S.rows.filter((r) => (r.idx || '').includes('S') && isNum(r.chg) && r.mcap > 0), cap = mem.reduce((a, r) => a + r.mcap, 0);
+    const secs = new Map(); mem.forEach((r) => { const k = r.sec || 'Other'; const q = secs.get(k) || { k, c: 0, m: 0 }; q.c += r.mcap; q.m += r.mcap * r.chg; secs.set(k, q); });
+    const sl = [...secs.values()].map((q) => ({ k: q.k, chg: q.m / q.c })).sort((a, b) => b.chg - a.chg), best = sl[0], worst = sl[sl.length - 1];
+    const sorted = mem.slice().sort((a, b) => b.chg - a.chg), wavg = mem.reduce((a, r) => a + r.mcap * r.chg, 0) / (cap || 1);
+    const head = main.querySelector('.page-head');
+    if (head && best) head.after(PW.pageOverview({ eyebrow: `THE S&P 500 · ${fmt.date(S.asof, { month: 'short', day: 'numeric' }).toUpperCase()} CLOSE`,
+      title: `${worst.k} ${worst.chg < 0 ? 'fell' : 'rose'} most; ${best.k.toLowerCase()} ${best.chg >= 0 ? 'led' : 'held up best'}.`,
+      deck: 'Every company sized by its value and colored by its move. Change the period, size or color below; click a sector to zoom in.',
+      stats: [['Value-weighted', fmt.signedPct(wavg, 2), 'the whole index', PW.css(wavg >= 0 ? '--up' : '--down')], ['Rose / fell', `${mem.filter((r) => r.chg > 0).length} / ${mem.filter((r) => r.chg < 0).length}`],
+        ['Best sector', fmt.signedPct(best.chg, 2), best.k, PW.css(best.chg >= 0 ? '--up' : '--down')], ['Worst sector', fmt.signedPct(worst.chg, 2), worst.k, PW.css(worst.chg >= 0 ? '--up' : '--down')],
+        ['Top gainer', fmt.signedPct(sorted[0].chg, 1), sorted[0].t, PW.css('--up')], ['Top loser', fmt.signedPct(sorted[sorted.length - 1].chg, 1), sorted[sorted.length - 1].t, PW.css('--down')]] }));
+  }
 });

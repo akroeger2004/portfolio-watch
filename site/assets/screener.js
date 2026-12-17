@@ -350,7 +350,7 @@ PW.boot('screener.html', async (main) => {
   function cell(r, k) {
     const v = r[k], type = C[k][1];
     switch (type) {
-      case 'tick': return el('td', null, PW.tickerLink(r.t));
+      case 'tick': return el('td', null, el('span', { class: 'tk-live' }, PW.tickerLink(r.t), PW.liveBtn(r.t, { row: r, name: r.n, label: '' })));
       case 'name': return el('td', { class: 'name', title: v || '' }, v || '–');
       case 'text': return el('td', { class: 'name' }, v == null ? '–' : String(v));
       case 'idx': return el('td', null, v ? v.replace('S', 'S&P ').replace('N', 'NDX').trim() : '');
@@ -547,7 +547,7 @@ PW.boot('screener.html', async (main) => {
     const rows = result.slice(st.p * CHARTS_PAGE, st.p * CHARTS_PAGE + CHARTS_PAGE);
     const slots = {};
     tableBox.replaceChildren(el('div', { class: 'grid-cards' }, rows.map((r) => el('div', { class: 'mini' + (mine.has(r.t) ? ' mine' : '') },
-      el('div', { class: 'top' }, el('span', null, PW.tickerLink(r.t), ' ', PW.star(r.t)), el('span', null, el('b', { text: fmt.price(r.price) }), ' ', PW.signed(r.chg))),
+      el('div', { class: 'top' }, el('span', null, PW.tickerLink(r.t), ' ', PW.star(r.t), ' ', PW.liveBtn(r.t, { row: r, name: r.n, label: '' })), el('span', null, el('b', { text: fmt.price(r.price) }), ' ', PW.signed(r.chg))),
       el('div', { class: 'nm', title: r.n, text: r.n }),
       (slots[r.t] = el('div', { style: { height: '46px', marginTop: '4px' } })),
       el('div', { class: 'row small', style: { justifyContent: 'space-between', marginTop: '2px' } },
@@ -597,4 +597,18 @@ PW.boot('screener.html', async (main) => {
     return `I am on the Screener (data as of ${S.asof}). Filters: ${f}${st.q ? '; search ' + st.q : ''}. ${result.length} matches, sorted by ${C[st.s][0]} ${st.d}. Top ${top.length}:\n` + top.map((x) => '- ' + x).join('\n');
   };
   render();
+
+  // ---------- the overview header ----------
+  {
+    const mem = S.rows.filter((r) => (r.idx || '').includes('S') && isNum(r.chg)), up = mem.filter((r) => r.chg > 0).length, big = S.rows.filter((r) => r.type === 'stock' && r.mcap >= 2e9 && isNum(r.chg));
+    const med = (a) => { const b = a.filter(isNum).sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : null; };
+    const head = main.querySelector('.page-head');
+    if (head) head.after(PW.pageOverview({ eyebrow: `THE WHOLE MARKET · ${fmt.date(S.asof, { month: 'short', day: 'numeric' }).toUpperCase()} CLOSE`,
+      title: `${up > mem.length / 2 ? up : mem.length - up} of ${mem.length} S&P 500 stocks ${up > mem.length / 2 ? 'rose' : 'fell'}.`,
+      deck: 'Every US stock and liquid ETF with 70+ fields each. Filter below, pick a one-click signal, or describe a screen in plain English.',
+      stats: [['Symbols', fmt.int(S.rows.length), `${fmt.int(S.rows.filter((r) => r.type === 'etf').length)} ETFs`], ['New highs', fmt.int(big.filter((r) => r.nh === 1).length), 'stocks over $2B', PW.css('--up')],
+        ['New lows', fmt.int(big.filter((r) => r.nl === 1).length), 'stocks over $2B', PW.css('--down')], ['Unusual volume', fmt.int(S.rows.filter((r) => r.relvol >= 2 && r.mcap >= 1e9).length), '2× normal, over $1B'],
+        ['Median P/E', fmt.num(med(mem.map((r) => (r.pe > 0 ? r.pe : null))), 1), 'S&P 500 members']],
+      chart: el('div', null, el('div', { class: 'pov-ch', text: 'TODAY’S MOVES · STOCKS OVER $2B' }), PW.histogram(big.map((r) => r.chg), { lo: -8, hi: 8, bins: 32, label: 'How stocks over $2 billion moved today' })) }));
+  }
 });

@@ -290,4 +290,22 @@ PW.boot('calendar.html', async (main) => {
     return el('div', { class: 'date' }, el('div', { class: 'm', text: fmt.date(iso, { month: 'short' }) }),
       el('div', { class: 'd', text: fmt.date(iso, { day: 'numeric' }) }), el('div', { class: 'w', text: fmt.weekday(iso) }));
   }
+
+  // ---------- the overview header ----------
+  {
+    const held = new Set(((PF.load() || {}).positions || []).map((p) => p.s));
+    const econ = cal.econ.filter((e) => e.date >= cal.today && types[e.type]), next = econ[0];
+    const wk = PW.addDays(cal.today, 7), mo = PW.addDays(cal.today, 30);
+    const spEarn = cal.earnings.filter(([s, d]) => d >= cal.today && d <= wk && S.by[s] && (S.by[s].idx || '').includes('S')).length;
+    const myEarn = cal.earnings.filter(([s, d]) => d >= cal.today && d <= mo && held.has(s));
+    const myDiv = (cal.dividends || []).filter(([s, ex]) => ex >= cal.today && ex <= mo && held.has(s));
+    const head = main.querySelector('.page-head');
+    if (head && next) head.after(PW.pageOverview({ eyebrow: 'WHAT IS COMING UP',
+      title: `Next: ${types[next.type].name}, ${PW.daysBetween(cal.today, next.date) === 0 ? 'today' : `in ${PW.daysBetween(cal.today, next.date)} days`}.`,
+      deck: `${fmt.weekday(next.date)} ${fmt.dateLong(next.date)}. Economic releases, earnings, dividends and IPOs, with your holdings marked as yours.`,
+      stats: [['Releases', String(econ.filter((e) => e.date <= mo).length), 'next 30 days'], ['S&P 500 reports', String(spEarn), 'next 7 days'],
+        held.size ? ['Your earnings', String(myEarn.length), myEarn.length ? myEarn.slice(0, 3).map((x) => x[0]).join(', ') : 'next 30 days'] : null,
+        held.size ? ['Your ex-dividends', String(myDiv.length), myDiv.length ? myDiv.slice(0, 3).map((x) => x[0]).join(', ') : 'next 30 days'] : null,
+        ['IPOs', String((cal.ipos || []).filter((x) => (x.date || x[1] || '') >= cal.today).length), 'on the calendar']] }));
+  }
 });

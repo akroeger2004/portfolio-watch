@@ -39,3 +39,4 @@ jobs:
           python tests/serve.py 8000 site > /dev/null 2>&1 &
           sleep 2
           BASE=http://127.0.0.1:8000/ python tests/browser_smoke.py
+          BASE=http://127.0.0.1:8000/ python tests/finance_browser.py
