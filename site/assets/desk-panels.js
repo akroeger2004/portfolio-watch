@@ -766,45 +766,85 @@ window.DESK_PANELS = function (DK) {
         el('p', { class: 'pnl-note', text: 'Each holding responds by its past year’s sensitivity to each factor; effects are added, so treat combinations as a rough guide.' })),
     };
   }
-  const dep = { amt: 500, mode: 'mix', t: '' };
-  function pDeposit() {
-    if (!v) return { say: 'Load a portfolio to plan a deposit.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
-    const sayEl = el('span'), out = el('div');
+  // ---------- deposit planner: how much, how often, for how long, split how ----------
+  const dep = { amt: 500, freq: 'month', years: 10, mode: 'mix', t: '', custom: 'VOO 60, QQQM 40', ret: 7, vol: null };
+  const FREQ = { once: ['One time', 0], week: ['Weekly', 52], '2week': ['Every 2 weeks', 26], month: ['Monthly', 12], quarter: ['Quarterly', 4] };
+  const SPLIT = { mix: 'Keep my mix', equal: 'Equal across holdings', one: 'All into one ticker', custom: 'My own split' };
+  const parseSplit = (txt) => [...String(txt || '').toUpperCase().matchAll(/([A-Z][A-Z.\-]{0,6})\s*[:=]?\s*(\d+(?:\.\d+)?)\s*%?/g)].map((m) => [m[1], +m[2]]).filter(([s, w]) => w > 0);
+  function splitDeposit(amount) {  // how one deposit is divided among holdings
+    const rows = v.rows.filter((r) => isNum(r.value) && isNum(r.price) && r.price > 0).map((r) => ({ s: r.s, price: r.price, value: r.value, buy: 0 }));
+    const add = (s, x) => { let r = rows.find((q) => q.s === s); if (!r) { if (!S.by[s]) return false; r = { s, price: S.by[s].price, value: 0, buy: 0, fresh: true }; rows.push(r); } r.buy += x; return true; };
+    const invested = rows.reduce((a, r) => a + r.value, 0);
+    let ok = true;
+    if (dep.mode === 'mix') rows.forEach((r) => { r.buy = invested ? (amount * r.value) / invested : 0; });
+    else if (dep.mode === 'equal') rows.forEach((r) => { r.buy = amount / (rows.length || 1); });
+    else if (dep.mode === 'one') ok = add(dep.t, amount);
+    else { const parts = parseSplit(dep.custom), tot = parts.reduce((a, q) => a + q[1], 0); if (!parts.length) ok = false; else parts.forEach(([s, w]) => { if (!add(s, (amount * w) / tot)) ok = false; }); }
+    return { rows, ok };
+  }
+  function project(o) {  // month by month: growth at a steady yearly rate, plus each deposit; a rough one-standard-deviation range
+    const per = FREQ[o.freq][1], mr = Math.pow(1 + o.ret / 100, 1 / 12) - 1, sd = (o.vol || 15) / 100;
+    let V = o.start + (per ? 0 : o.amt), C = V;
+    const out = [{ y: 0, v: V, c: C, lo: V, hi: V }];
+    for (let m = 1; m <= o.years * 12; m++) {
+      const d = per ? (o.amt * per) / 12 : 0;
+      V = V * (1 + mr) + d; C += d;
+      if (m % 12 === 0) { const y = m / 12, w = Math.exp(sd * Math.sqrt(y)); out.push({ y, v: V, c: C, lo: V / w, hi: V * w }); }
+    }
+    return out;
+  }
+  function depControls(onChange, full) {
     const amt = el('input', { type: 'number', min: '1', step: '50', value: String(dep.amt), 'aria-label': 'Deposit amount in dollars', class: 'dep-in' });
-    const mode = el('select', { 'aria-label': 'How to invest it', class: 'dep-in' }, el('option', { value: 'mix', text: 'Keep my mix' }), el('option', { value: 'one', text: 'All into one stock or ETF' }));
-    mode.value = dep.mode;
-    const tick = el('input', { type: 'text', placeholder: 'Ticker, e.g. VOO', value: dep.t, 'aria-label': 'Ticker to buy', class: 'dep-in', style: { textTransform: 'uppercase', width: '110px' } });
-    const draw = () => {
-      dep.amt = Math.max(0, +amt.value || 0); dep.mode = mode.value; dep.t = tick.value.trim().toUpperCase();
-      tick.style.display = dep.mode === 'one' ? '' : 'none';
-      const rows = v.rows.filter((r) => isNum(r.value) && isNum(r.price) && r.price > 0).map((r) => ({ s: r.s, price: r.price, value: r.value, buy: 0 }));
-      const invested = rows.reduce((a, r) => a + r.value, 0);
-      if (dep.mode === 'mix') rows.forEach((r) => { r.buy = invested ? (dep.amt * r.value) / invested : 0; });
-      else if (S.by[dep.t]) {
-        let r = rows.find((x) => x.s === dep.t);
-        if (!r) { r = { s: dep.t, price: S.by[dep.t].price, value: 0, buy: 0, fresh: true }; rows.push(r); }
-        r.buy = dep.amt;
-      }
-      const total = v.total + (dep.mode === 'one' && !S.by[dep.t] ? 0 : dep.amt);
-      sayEl.replaceChildren(dep.mode === 'one' && !S.by[dep.t] ? 'Type a ticker to see the new mix.' : el('span', null, `Investing ${fmt.money(dep.amt, 0)} takes ${isSample ? 'the sample' : 'you'} to `, el('em', { text: fmt.money(total, 0) }), '.'));
-      out.replaceChildren(el('div', { class: 'dep-row h' }, ['Holding', 'Buy', 'Shares', 'Weight now', 'After'].map((x) => el('span', { text: x }))),
-        ...rows.map((r) => el('div', { class: 'dep-row' + (r.buy ? ' on' : '') }, tk(r.s), el('span', { text: r.buy ? fmt.money(r.buy, 0) : '–' }),
-          el('span', { text: r.buy ? fmt.num(r.buy / r.price, 3) : '–' }), el('span', { text: r.fresh ? 'new' : fmt.pct((r.value / v.total) * 100, 1) }),
-          el('span', { class: r.buy ? 'pos' : '', text: fmt.pct(((r.value + r.buy) / total) * 100, 1) }))));
+    const freq = el('select', { class: 'dep-in', 'aria-label': 'How often' }, Object.entries(FREQ).map(([k, [lab]]) => el('option', { value: k, text: lab })));
+    const mode = el('select', { class: 'dep-in', 'aria-label': 'How to split it' }, Object.entries(SPLIT).map(([k, lab]) => el('option', { value: k, text: lab })));
+    const tick = el('input', { type: 'text', placeholder: 'Ticker, e.g. VOO', value: dep.t, 'aria-label': 'Ticker to buy', class: 'dep-in dep-t' });
+    const custom = el('input', { type: 'text', value: dep.custom, 'aria-label': 'Your split, e.g. VOO 60, QQQM 40', class: 'dep-in dep-c' });
+    const xl = el('label', { class: 'dep-x' }, el('span', { text: 'SPLIT BY %' }), tick, custom);
+    const years = el('input', { type: 'range', min: '1', max: '40', step: '1', value: String(dep.years), 'aria-label': 'Years' });
+    const yl = el('b', { class: 'dep-yl' });
+    const ret = el('input', { type: 'range', min: '0', max: '12', step: '0.5', value: String(dep.ret), 'aria-label': 'Yearly return' });
+    const rl = el('b', { class: 'dep-yl' });
+    freq.value = dep.freq; mode.value = dep.mode;
+    const sync = () => {
+      dep.amt = Math.max(0, +amt.value || 0); dep.freq = freq.value; dep.mode = mode.value; dep.t = tick.value.trim().toUpperCase(); dep.custom = custom.value; dep.years = +years.value; dep.ret = +ret.value;
+      tick.style.display = dep.mode === 'one' ? '' : 'none'; custom.style.display = dep.mode === 'custom' ? '' : 'none';
+      xl.style.display = dep.mode === 'one' || dep.mode === 'custom' ? '' : 'none'; xl.firstChild.textContent = dep.mode === 'one' ? 'TICKER' : 'SPLIT BY %';
+      yl.textContent = `${dep.years} yr`; rl.textContent = `${fmt.num(dep.ret, 1)}%`;
+      onChange();
     };
-    [amt, mode, tick].forEach((x) => x.addEventListener('input', draw));
-    draw();
-    return { say: sayEl, body: el('div', null, el('div', { class: 'dep-ctl' }, el('span', { text: '$' }), amt, mode, tick), out,
-      el('p', { class: 'pnl-note', text: 'Fractional shares at the last price; check your broker’s minimums and fees. The portfolio page has the full calculator.' })) };
+    [amt, freq, mode, tick, custom, years, ret].forEach((x) => x.addEventListener('input', sync));
+    const node = el('div', { class: 'dep-ctl2' }, el('label', null, el('span', { text: 'AMOUNT' }), el('div', { class: 'dep-amt' }, el('i', { text: '$' }), amt)), el('label', null, el('span', { text: 'HOW OFTEN' }), freq),
+      el('label', null, el('span', { text: 'SPLIT' }), mode), xl,
+      el('label', { class: 'dep-r' }, el('span', { text: 'FOR' }), years, yl), full ? el('label', { class: 'dep-r' }, el('span', { text: 'YEARLY RETURN' }), ret, rl) : null);
+    requestAnimationFrame(sync);
+    return node;
+  }
+  function pDeposit() {
+    if (!v) return { say: 'Load a portfolio to plan deposits.', body: el('a', { class: 'ch-cta', href: 'portfolio.html', text: 'LOAD A PORTFOLIO' }) };
+    const sayEl = el('span'), chart = el('div', { class: 'dep-proj' }), buys = el('div');
+    const draw = () => {
+      const pr = project({ start: v.total, amt: dep.amt, freq: dep.freq, years: dep.years, ret: dep.ret, vol: hist && hist.vol });
+      const end = pr[pr.length - 1], { rows, ok } = splitDeposit(dep.amt);
+      sayEl.replaceChildren(!ok ? (dep.mode === 'one' ? 'Type a ticker to see the split.' : 'Type tickers and percentages, e.g. VOO 60, QQQM 40.')
+        : el('span', null, `${fmt.money(dep.amt, 0)} ${dep.freq === 'once' ? 'once' : FREQ[dep.freq][0].toLowerCase()} for ${dep.years} years at ${fmt.num(dep.ret, 1)}% a year: about `, el('em', { text: fmt.money(end.v, 0) }), ` (you put in ${fmt.money(end.c, 0)}).`));
+      const max = Math.max(...pr.map((x) => x.v)), Wc = 300, Hc = 74, X = (i) => (i / (pr.length - 1 || 1)) * Wc, Y = (x) => Hc - 2 - (x / max) * (Hc - 6);
+      chart.replaceChildren(svg('svg', { viewBox: `0 0 ${Wc} ${Hc}`, preserveAspectRatio: 'none', class: 'dep-svg' },
+        svg('path', { d: 'M0 ' + Hc + pr.map((x, i) => `L${X(i).toFixed(1)} ${Y(x.v).toFixed(1)}`).join('') + `L${Wc} ${Hc}Z`, class: 'dp-v' }),
+        svg('path', { d: 'M0 ' + Hc + pr.map((x, i) => `L${X(i).toFixed(1)} ${Y(x.c).toFixed(1)}`).join('') + `L${Wc} ${Hc}Z`, class: 'dp-c' })),
+        el('div', { class: 'dep-leg' }, el('span', { class: 'v', text: 'growth' }), el('span', { class: 'c', text: 'money put in' }), el('span', { text: `year ${dep.years}` })));
+      buys.replaceChildren(sub('Each deposit buys'), ...rows.filter((r) => r.buy > 0).sort((a, b) => b.buy - a.buy).slice(0, 6).map((r) => el('div', { class: 'dep-row' }, tk(r.s), el('span', { text: fmt.money(r.buy, 0) }),
+        el('span', { text: fmt.num(r.buy / r.price, 3) + ' sh' }), el('span', { class: r.fresh ? 'pos' : '', text: r.fresh ? 'new' : fmt.pct((r.value / v.total) * 100, 1) }))));
+    };
+    return { say: sayEl, body: el('div', null, depControls(draw, false), chart, buys, el('p', { class: 'pnl-note', text: 'A steady yearly return is a simplification; real returns vary. Expand for the full calculator.' })) };
   }
 
   // ---------- what moved the index: a waterfall of the biggest contributors, in index points ----------
-  function pContrib() {
+  function pContrib(per, n = 5, full = false) {
     const spx = g['^GSPC'], w = (idx && idx.sp500) || {};
     if (!spx || !Object.keys(w).length) return { say: 'Index weights are unavailable.', body: el('div') };
     const prev = spx.price / (1 + spx.chg / 100), total = spx.price - prev;
     const list = Object.entries(w).map(([s, wt]) => ({ s, wt, r: S.by[s] })).filter((x) => x.r && isNum(x.r.chg) && inSec(x.r)).map((x) => ({ ...x, pts: (x.wt / 100) * (x.r.chg / 100) * prev }));
-    const ups = list.filter((x) => x.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 5), downs = list.filter((x) => x.pts < 0).sort((a, b) => a.pts - b.pts).slice(0, 5);
+    const ups = list.filter((x) => x.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, n), downs = list.filter((x) => x.pts < 0).sort((a, b) => a.pts - b.pts).slice(0, n);
     const shown = ups.concat(downs), restPts = (link.sec ? list.reduce((a, x) => a + x.pts, 0) : total) - shown.reduce((a, x) => a + x.pts, 0);
     const steps = [...shown.map((x) => ({ label: x.s, sub: fmt.signedPct(x.r.chg, 1), pts: x.pts, t: x.s })), { label: link.sec ? 'Rest' : 'Others', sub: '', pts: restPts, rest: true }];
     let run = 0;
@@ -818,14 +858,21 @@ window.DESK_PANELS = function (DK) {
       say: el('span', null, `The S&P 500 ${total >= 0 ? 'gained' : 'lost'} `, el('em', { text: `${fmt.num(Math.abs(total), 1)} points` }), top && bot ? `; ${top.s} added ${fmt.num(top.pts, 1)}, ${bot.s} took ${fmt.num(Math.abs(bot.pts), 1)}.` : '.'),
       body: el('div', { class: 'wf' }, rows.map((x) => el('div', { class: 'wf-row' + (x.rest ? ' rest' : '') }, x.t ? tk(x.t) : el('span', { class: 'n', text: x.label }), bar(x, x.pts >= 0 ? 'up' : 'down'),
         el('span', { class: 'c ' + pos(x.pts), text: (x.pts >= 0 ? '+' : '−') + fmt.num(Math.abs(x.pts), 1) }))),
-        el('div', { class: 'wf-row total' }, el('span', { class: 'n', text: link.sec ? secName(link.sec) : 'S&P 500' }), bar({ a: 0, b: run }, run >= 0 ? 'up' : 'down'), el('span', { class: 'c ' + pos(run), text: (run >= 0 ? '+' : '−') + fmt.num(Math.abs(run), 1) }))),
+        el('div', { class: 'wf-row total' }, el('span', { class: 'n', text: link.sec ? secName(link.sec) : 'S&P 500' }), bar({ a: 0, b: run }, run >= 0 ? 'up' : 'down'), el('span', { class: 'c ' + pos(run), text: (run >= 0 ? '+' : '−') + fmt.num(Math.abs(run), 1) })),
+        full ? (() => {  // the full view: points by sector, and every company
+          const bySec = new Map(); list.forEach((x) => { const k = x.r.sec || 'Other'; bySec.set(k, (bySec.get(k) || 0) + x.pts); });
+          const secRows = [...bySec.entries()].map(([k, pts]) => ({ label: secName(k), value: pts })).sort((a, b) => b.value - a.value);
+          return [el('div', { class: 'fx-h', text: 'POINTS BY SECTOR' }), PW.bars(secRows, { fmt: (x) => (x >= 0 ? '+' : '−') + fmt.num(Math.abs(x), 1) + ' pts' }),
+            el('div', { class: 'fx-h', text: 'EVERY COMPANY' }), PW.table([{ key: 's', label: 'Ticker', fmt: (x) => tk(x.s) }, { key: 'n', label: 'Company', fmt: (x) => short(x.r.n) }, { key: 'wt', label: 'Weight', num: true, fmt: (x) => fmt.pct(x.wt, 2) },
+              { key: 'chg', label: 'Move', num: true, sort: (x) => x.r.chg, fmt: (x) => chg(x.r.chg, 2) }, { key: 'pts', label: 'Index points', num: true, fmt: (x) => el('span', { class: pos(x.pts), text: (x.pts >= 0 ? '+' : '−') + fmt.num(Math.abs(x.pts), 2) }) }], list, { sort: 'pts', maxHeight: '420px' })];
+        })() : null),
     };
   }
 
   // ---------- how your holdings move together: correlations of daily returns over the past year ----------
   let corrP = null;
-  function pCorr() {
-    const syms = v ? v.rows.filter((r) => isNum(r.value) && r.value > 0).slice(0, 10).map((r) => r.s) : members.slice().sort(byCap).slice(0, 8).map((r) => r.t);
+  function pCorr(per, n = 10, full = false) {
+    const syms = v ? v.rows.filter((r) => isNum(r.value) && r.value > 0).slice(0, n).map((r) => r.s) : members.slice().sort(byCap).slice(0, Math.min(n, 12)).map((r) => r.t);
     const box = el('div', { class: 'corr' }, empty('Measuring a year of daily moves…'));
     const sayEl = el('span', null, v ? `How ${isSample ? 'the sample’s' : 'your'} holdings move together.` : 'How the largest S&P 500 companies move together.');
     const key = syms.join(',');
@@ -850,20 +897,26 @@ window.DESK_PANELS = function (DK) {
       };
       box.style.setProperty('--n', String(syms.length));
       box.replaceChildren(el('span'), ...syms.map((s) => el('span', { class: 'ch', text: s })), ...syms.flatMap((s, i) => [el('span', { class: 'rh', text: s }), ...syms.map((_, j) => cell(m[i][j], i, j))]));
+      if (full && pairs.length) {
+        const pt = (rows) => PW.table([{ key: 'a', label: 'Pair', nosort: true, fmt: (x) => el('span', null, tk(x[0]), ' & ', tk(x[1])) }, { key: 'c', label: 'Correlation', num: true, nosort: true, fmt: (x) => fmt.num(x[2], 2) }], rows, { maxHeight: 'none' });
+        extra.replaceChildren(el('div', { class: 'fx-grid' }, el('section', { class: 'fx-b' }, el('div', { class: 'fx-h', text: 'MOVE MOST ALIKE' }), pt(pairs.slice(0, 8))),
+          el('section', { class: 'fx-b' }, el('div', { class: 'fx-h', text: 'MOVE MOST DIFFERENTLY · BETTER FOR SPREADING RISK' }), pt(pairs.slice(-8).reverse()))));
+      }
     }).catch(() => box.replaceChildren(empty('Could not load the price histories.')));
-    return { say: sayEl, body: el('div', null, box, el('p', { class: 'pnl-note', text: 'Correlation of daily returns over the past year. Pairs near 1 rise and fall together, so they spread risk less than they seem to.' })) };
+    const extra = el('div');
+    return { say: sayEl, body: el('div', null, box, extra, el('p', { class: 'pnl-note', text: 'Correlation of daily returns over the past year. Pairs near 1 rise and fall together, so they spread risk less than they seem to.' })) };
   }
 
   // ---------- insider cluster buys: several insiders buying the same stock within a month ----------
-  function pCluster() {
+  function pCluster(per, full = false) {
     const body = el('div', null, empty('Loading insider trades…'));
     const sayEl = el('span', null, 'Insider buys clustered in the past month.');
     const fill = (d) => {
       const from = PW.addDays(today, -30);
       const buys = ((d && d.rows) || []).filter(([s, dd, , , kind]) => dd >= from && kind === 'Buy' && S.by[s] && inSec(S.by[s]));
       const by = new Map();
-      buys.forEach(([s, dd, who, rel, , , val]) => { if (!by.has(s)) by.set(s, { s, who: new Set(), val: 0, days: [], rels: new Set() }); const x = by.get(s); x.who.add(who); x.val += val || 0; x.days.push(dd); x.rels.add(rel); });
-      const list = [...by.values()].filter((x) => x.who.size >= 2).sort((a, b) => b.who.size - a.who.size || b.val - a.val).slice(0, 8);
+      buys.forEach(([s, dd, who, rel, , sh, val]) => { if (!by.has(s)) by.set(s, { s, who: new Set(), val: 0, days: [], rels: new Set(), trades: [] }); const x = by.get(s); x.who.add(who); x.val += val || 0; x.days.push(dd); x.rels.add(rel); x.trades.push([dd, who, rel, sh, val]); });
+      const list = [...by.values()].filter((x) => x.who.size >= 2).sort((a, b) => b.who.size - a.who.size || b.val - a.val).slice(0, full ? 30 : 8);
       if (!list.length) { body.replaceChildren(empty('No stock had two or more insiders buying in the past month.')); sayEl.replaceChildren('No insider clusters this month.'); return; }
       sayEl.replaceChildren(el('em', { text: `${list.length} cluster${list.length > 1 ? 's' : ''}` }), ` this month; ${list[0].s} had ${list[0].who.size} insiders buy ${money(list[0].val)}.`);
       const X = (dd) => (Math.max(0, PW.daysBetween(from, dd)) / 30) * 100;
@@ -871,6 +924,7 @@ window.DESK_PANELS = function (DK) {
         const r = S.by[x.s];
         return el('div', { class: 'cl-row' }, el('div', { class: 'cl-top' }, tk(x.s), el('span', { class: 'n', text: short(r.n) }), el('b', { text: `${x.who.size} insiders · ${money(x.val)}` })),
           el('div', { class: 'cl-tl', title: 'Buys over the past 30 days' }, x.days.map((dd) => el('i', { style: { left: X(dd) + '%' }, title: fmt.date(dd) }))),
+          full ? el('div', { class: 'cl-trades' }, x.trades.sort((a, b) => b[0].localeCompare(a[0])).map(([dd, who, rel, sh, val]) => el('div', null, el('span', { text: fmt.date(dd) }), el('span', { text: who }), el('span', { text: rel }), el('b', { text: money(val) })))) : null,
           el('div', { class: 'cl-sub' }, el('span', { text: [...new Set([...x.rels].flatMap((q) => [/director/i.test(q) ? 'Director' : null, /officer|chief|president|cfo|ceo/i.test(q) ? 'Officer' : null, /10%|beneficial/i.test(q) ? '10% owner' : null]).filter(Boolean))].join(' · ') || 'Insiders' }), el('span', null, 'month ', chg(r.pm, 1))));
       }));
     };
@@ -930,6 +984,9 @@ window.DESK_PANELS = function (DK) {
   };
 
   Object.assign(DK, { SIGNALS, COLS, signalRows, openSignal, parseScreen, insights });
+  const loadIns = () => (insData ? Promise.resolve(insData) : PW.optional('insiders.json').then((d) => (insData = d)));
+  DK.H = { tk, chg, bar, sub, empty, byCap, secName, money, headline, newsLink, sparkOf, rangeBar, dial, tipOn, addMonth, MONTHS, PERIODS, perWord, miniLine, curveAt, upcoming, inSec, GROUPS,
+    incomeByMonth, ECO_FMT, sensitivities, whatIf, dep, FREQ, SPLIT, splitDeposit, project, depControls, loadIns, pHeat, pRates, pEarn, pSectors, pMix, pChecks, pWhatIf, pCorr, pContrib, pCluster, pAnalysts, pInsights };
   return {
     MKT: { t: 'Market monitor', w: 4, h: 3, periods: PERIODS, about: 'Indices, rates, the dollar, commodities, crypto and futures', make: pMarket },
     NEWS: { t: 'Headlines', w: 5, h: 3, link: true, about: 'Why the movers moved, and the market wrap', make: pNews },

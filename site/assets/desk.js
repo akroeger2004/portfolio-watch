@@ -64,7 +64,9 @@
   const DK = { el, svg, fmt, isNum, S, M, fg, cal, ch, D, idx, news, v, lt, isSample, hist, port, today, g, css, pos, short, heat, members, expo, SHORT, ago, link, vt, message, reduce, askWith };
   Object.assign(DK, window.DESK_VIEWS(DK));
   const PANELS = window.DESK_PANELS(DK);
-  const OV = window.DESK_OVERVIEW(DK);  // each layout's overview, the centrepiece above its panels
+  DK.PANELS_REF = PANELS;
+  const OV = window.DESK_OVERVIEW(DK);
+  const DETAIL = window.DESK_FULL(DK);  // each panel's detailed view, shown when it is expanded  // each layout's overview, the centrepiece above its panels
 
   // (no background particle field: like the home page, only the content moves)
 
@@ -1022,7 +1024,7 @@
     const P = PANELS[o.c];
     let made;
     const perKey = P.periods ? (P.periods.some(([, k]) => k === PANEL_PER[o.c]) ? PANEL_PER[o.c] : P.periods[0][1]) : null;
-    try { made = P.make(perKey); } catch (e) { console.error(e); made = { say: 'This panel could not load.', body: el('div') }; }
+    try { made = maxed === o.c && DETAIL[o.c] ? DETAIL[o.c](perKey) : P.make(perKey); } catch (e) { console.error(e); made = { say: 'This panel could not load.', body: el('div') }; }
     const back = DK.backOf ? DK.backOf(o.c) : null;
     const w = o.w || P.w;
     const node = el('section', { class: 'pnl' + (maxed === o.c ? ' max' : ''), 'data-k': o.c, style: { viewTransitionName: 'pnl-' + o.c, animationDelay: `${i * 40}ms` } },
@@ -1034,7 +1036,7 @@
         FULL[o.c] ? el('a', { class: 'pnl-go', href: FULL[o.c], title: 'Open the full page' }, '↗') : null,
         el('button', { type: 'button', class: 'ask', title: 'Ask Claude about this panel', onclick: () => DK.askWith(`On my Market Manager Desk (data from the ${S.asof} ${S.intraday ? 'midday refresh' : 'close'}), the ${P.t} panel${P.link && link.sec ? ` (linked to ${link.sec})` : ''} shows:\n` +
           [node.querySelector('.pnl-say'), node.querySelector('.pnl-b')].filter(Boolean).map((x) => x.innerText.trim()).join('\n').slice(0, 2400)) }, '✦'),
-        el('button', { type: 'button', title: maxed === o.c ? 'Restore' : 'Expand', onclick: () => vt(() => { maxed = maxed === o.c ? null : o.c; renderTerm(); }) }, maxed === o.c ? '⤡' : '⤢'),
+        el('button', { type: 'button', title: maxed === o.c ? 'Restore' : 'Expand', onclick: () => vt(() => { maxed = maxed === o.c ? null : o.c; renderTerm(); if (maxed) requestAnimationFrame(() => { const n = term.querySelector('.pnl.max'); if (n) term.scrollTo({ top: n.offsetTop - 70, behavior: 'smooth' }); }); }) }, maxed === o.c ? '⤡' : '⤢'),
         el('button', { type: 'button', title: 'Close (+ ADD PANEL brings it back)', onclick: () => closePanel(o.c) }, '✕')),
       el('div', { class: 'pnl-face' }, el('div', { class: 'pnl-front' }, made.say ? el('div', { class: 'pnl-say' }, made.say) : null, el('div', { class: 'pnl-b' }, made.body)),
         back ? el('div', { class: 'pnl-back' }, back) : null));
