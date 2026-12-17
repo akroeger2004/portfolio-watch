@@ -46,9 +46,9 @@ window.DESK_OVERVIEW = function (DK) {
     const legend = series.some((s) => s.name) ? el('div', { class: 'ov-legend' }, series.filter((s) => s.name).map((s) => el('span', { class: 'lg ' + (s.cls || '') }, el('i'), s.name))) : null;
     const plot = el('div', { class: 'ov-plot', style: { height: Hv + 'px' } }, node, cross, tip, yl);
     plot.addEventListener('pointermove', (e) => {
-      const r = plot.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), i = Math.round(f * (n - 1));
+      const r = node.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), i = Math.round(f * (n - 1));
       cross.hidden = tip.hidden = false;
-      cross.style.left = (i / (n - 1)) * 100 + '%';
+      cross.style.left = (i / (n - 1)) * r.width + 'px';
       tip.replaceChildren(el('b', { text: dates[i] ? fmt.date(dates[i]) : '' }), ...series.map((s) => (isNum(s.v[i]) ? el('span', { class: s.cls || '', text: `${s.name ? s.name + ' ' : ''}${opts.tipFmt ? opts.tipFmt(s.v[i]) : fmt.num(s.v[i], 2)}` }) : null)));
       tip.style.left = Math.min(r.width - 170, Math.max(0, f * r.width + 12)) + 'px';
     });
@@ -83,7 +83,7 @@ window.DESK_OVERVIEW = function (DK) {
     const deck = el('span', null, `The S&P 500 ${c < 0 ? 'fell' : 'rose'} `, el('b', { class: cls(c), text: fmt.signedPct(c) }), ` to ${spx ? fmt.num(spx.price, 2) : '–'}. `,
       `${up} of its ${members.length} stocks rose. `, fg ? `Fear & Greed reads ${Math.round(fg.score)}, ${fg.rating}.` : '');
     const dates = (M.spy && M.spy.dates) || [], cs = (M.spy && M.spy.c) || [], k0 = Math.max(0, cs.length - 127);
-    const sectorCells = el('div', { class: 'ov-cells' }, secs.map((x) => el('a', { class: 'ov-cell ' + cls(x.chg), href: '#', onclick: (e) => { e.preventDefault(); DK.setLink && DK.setLink(x.name); }, title: `${x.name}: ${fmt.signedPct(x.chg)} today` },
+    const sectorCells = el('div', { class: 'ov-cells' }, spx ? el('div', { class: 'ov-cell ref ' + cls(c), title: 'The index, for reference' }, el('span', { text: 'S&P 500' }), el('b', { text: fmt.signedPct(c) })) : null, secs.map((x) => el('a', { class: 'ov-cell ' + cls(x.chg), href: '#', onclick: (e) => { e.preventDefault(); DK.setLink && DK.setLink(x.name); }, title: `${x.name}: ${fmt.signedPct(x.chg)} today` },
       el('span', { text: (DK.SHORT && DK.SHORT[x.name]) || x.name }), el('b', { text: fmt.signedPct(x.chg) }), el('i', { style: { width: Math.min(100, Math.abs(x.chg) * 40) + '%' } }))));
     return el('div', { class: 'ov-grid ov-market' },
       el('div', { class: 'ov-a' }, head(`${fmt.date(S.asof, { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase()} · ${S.intraday ? 'MIDDAY' : 'CLOSE'}`, title, deck),
@@ -110,12 +110,12 @@ window.DESK_OVERVIEW = function (DK) {
       stat('Today', fmt.signedMoney(v.day, 0), fmt.signedPct(v.dayPct), cls(v.day)),
       isNum(v.gain) ? stat('Gain on cost', fmt.signedMoney(v.gain, 0), fmt.signedPct(v.gainPct, 1), cls(v.gain), `Cost ${fmt.money(v.cost, 0)}`) : null,
       isNum(v.depGain) ? stat('vs deposited', fmt.signedMoney(v.depGain, 0), `${fmt.signedPct(v.depGainPct, 1)} on ${fmt.money(v.deposits, 0)}`, cls(v.depGain)) : null,
-      hist && isNum(hist.ret) ? stat(hist.from ? 'Since you started' : 'Past year', fmt.signedPct(hist.ret, 1), `S&P 500 ${fmt.signedPct(hist.spyRet, 1)}`, cls(hist.ret - hist.spyRet)) : null,
+      hist && isNum(hist.ret) ? stat(hist.from ? 'Since start' : 'Past year', fmt.signedPct(hist.ret, 1), `S&P 500 ${fmt.signedPct(hist.spyRet, 1)}`, cls(hist.ret - hist.spyRet)) : null,
       hist && isNum(hist.vol) ? stat('Volatility', fmt.pct(hist.vol, 1), `S&P 500 ${fmt.pct(hist.spyVol, 1)}`, 'zer', 'Yearly volatility of daily returns') : null,
       hist && isNum(hist.mdd) ? stat('Worst drop', fmt.pct(hist.mdd, 1), `S&P 500 ${fmt.pct(hist.spyMdd, 1)}`, 'zer', 'Largest fall from a high') : null,
       hist && isNum(hist.beta) ? stat('Beta', fmt.num(hist.beta, 2), hist.beta > 1.1 ? 'swings more than the market' : hist.beta < 0.9 ? 'steadier than the market' : 'moves with the market', 'zer') : null,
-      stat('Cash', fmt.money(v.cash, 0), fmt.pct((v.cash / v.total) * 100, 1) + ' of the total', 'zer'),
-      stat('Positions', String(v.rows.length), lt ? `${lt.companies.length} companies inside` : null, 'zer'));
+      stat('Cash · positions', `${fmt.money(v.cash, 0)} · ${v.rows.length}`, `${fmt.pct((v.cash / v.total) * 100, 1)} cash${lt ? `, ${lt.companies.length} companies inside` : ''}`, 'zer'));
+    stats.classList.add('ov-stats-4');
     const holdings = v.rows.filter((r) => r.value > 0).map((r) => ({ label: r.s, w: r.value, sub: fmt.pct(r.weight, 0), href: 'stock.html?t=' + encodeURIComponent(r.s), tip: `${fmt.money(r.value, 0)} · ${fmt.pct(r.weight, 1)}` }));
     if (v.cash > 0) holdings.push({ label: 'Cash', w: v.cash, sub: fmt.pct((v.cash / v.total) * 100, 0), cls: 'cash' });
     const sectors = lt && lt.sectors ? lt.sectors.slice(0, 9).map((x) => ({ label: (DK.SHORT && DK.SHORT[x.name]) || x.name, w: x.value, sub: fmt.pct(x.pct, 0), tip: `${fmt.pct(x.pct, 1)}${isNum(x.sp500) ? ` · S&P 500 ${fmt.pct(x.sp500, 1)}` : ''}` })) : null;

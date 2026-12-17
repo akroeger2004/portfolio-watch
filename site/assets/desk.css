@@ -608,3 +608,21 @@ a.ov-seg:hover { filter: brightness(1.15); text-decoration: none; }
 .ov-seg .sl, .ov-seg .sv { overflow: hidden; text-overflow: ellipsis; }
 .desk a.ov-seg { color: #0B0F17; }
 .desk a.ov-seg.lt { color: #EDE6D6; }
+
+/* clean-up: no spills, a gutter for the y labels, even grids */
+.ov-l, .ov-v, .ov-s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-stat { min-width: 0; }
+.ov-stats-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 0; }
+.ov-stats-4 .ov-stat { border-top: 1px solid var(--edge); padding-bottom: 12px; }
+.ov-stats-4 .ov-stat:nth-child(4n + 1) { padding-left: 0; }
+.ov-stats-4 .ov-stat:nth-child(4n) { border-right: 0; }
+.ov-sh { flex-wrap: wrap; row-gap: 2px; }
+.ov-plot svg { width: calc(100% - 52px); }
+.ov-yl { width: 48px; align-items: flex-end; }
+.ov-yl span { background: none; padding: 0; }
+.ov-xl { margin-right: 52px; }
+.ov-cells { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ov-cell.ref { border-style: dashed; }
+.ov-cell.ref span { color: var(--txt); }
+.ov-total { row-gap: 4px; }
+@media (max-width: 720px) { .ov-stats-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ov-stats-4 .ov-stat:nth-child(odd) { padding-left: 0; } }
