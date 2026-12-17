@@ -89,15 +89,13 @@
   const pillBg = el('span', { class: 'pill-bg' });
   const clock = el('span', { class: 'dk-clock' });
   const asof = el('span', { class: 'dk-asof' });
-  const fgName = fg ? `${fg.rating} · ${Math.round(fg.score)}` : 'mood n/a';
   document.body.append(el('header', { class: 'desk-top' },
-    el('a', { class: 'dk-brand', href: 'index.html', title: 'Market Manager home' }, PW.logo(), el('span', { text: 'MARKET MANAGER' })),
+    el('a', { class: 'dk-brand', href: 'index.html', title: 'Market Manager home' }, el('span', { text: 'MARKET MANAGER' })),
     clock, asof,
     el('div', { class: 'dk-mode', role: 'group', 'aria-label': 'View' }, pillBg, modeBtns.brief, modeBtns.term),
     el('div', { class: 'dk-right' },
-      el('a', { class: 'dk-mood dk-hide-sm', href: 'market.html#fear-greed', title: 'CNN Fear & Greed Index' }, el('i'), el('span', { text: fgName.toUpperCase() })),
       el('button', { class: 'dk-btn', type: 'button', 'aria-haspopup': 'true', title: 'The detailed pages', onclick: (e) => { e.stopPropagation(); PW.exploreMenu(e.currentTarget); } }, el('span', { class: 'dk-hide-sm', text: 'EXPLORE ▾' }), el('span', { class: 'dk-show-sm', text: '☰' })),
-      el('button', { class: 'dk-btn claude', type: 'button', onclick: () => PW.ask(), title: 'Copy this view and open Claude' }, PW.icon('claude', 13, '#fff'), el('span', { class: 'dk-hide-sm', text: 'ASK CLAUDE' })))));
+      el('button', { class: 'dk-btn claude', type: 'button', onclick: () => PW.ask(), title: 'Copy this view and open Claude' }, el('span', { class: 'dk-hide-sm', text: 'ASK CLAUDE' }), el('span', { class: 'dk-show-sm', text: '✦' })))));
   let pagesMenu = null;
   function togglePages(anchor) {  // the Desk is the home page, so it links to every other page
     if (pagesMenu) { pagesMenu.remove(); pagesMenu = null; return; }
@@ -117,10 +115,10 @@
   const builtET = S.built ? new Date(S.built).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }) : '';
   const tick = () => {
     const ms = marketState();
-    clock.replaceChildren(el('b', { text: ms.time + ' ET' }), ` · ${ms.wd} · `, el('span', { class: 'mk mk-' + ms.state, text: '● ' + ms.label }));
+    clock.replaceChildren(el('b', { text: ms.time.slice(0, 5) + ' ET' }), ' · ', el('span', { class: 'mk mk-' + ms.state, text: ms.label }));
     const stale = ms.state !== 'closed' && S.asof < today;
     asof.className = 'dk-asof' + (ms.state === 'open' || stale ? ' warn' : '');
-    asof.textContent = S.intraday ? `PRICES: ${fmt.date(S.asof).toUpperCase()} ${builtET} ET` : `PRICES: ${fmt.date(S.asof).toUpperCase()} CLOSE`;
+    asof.textContent = S.intraday ? `PRICES ${fmt.date(S.asof).toUpperCase()} ${builtET} ET` : `PRICES AS OF ${fmt.date(S.asof).toUpperCase()} CLOSE`;
     asof.title = S.intraday ? 'From the midday refresh; the closing prices arrive after 4 p.m. New York time.'
       : ms.state === 'open' ? 'The market is trading now. Everything on the Desk is from the last close (a midday refresh runs around noon); turn on LIVE in the tape for moving prices.' : 'Rebuilt every weekday after the close.';
   };
@@ -933,24 +931,24 @@
   const term = el('section', { class: 'desk-term off', 'aria-label': 'Terminal' });
   document.body.append(term);
   const LAYOUTS = {
-    MORNING: ['MKT', 'NEWS', 'FG', 'HEAT', 'MOVE', 'SECT', 'PORT', 'CAL', 'WATCH', 'INS', 'EARN', 'UVOL'],
-    PORTFOLIO: ['PORT:5', 'CHK:4', 'WATCH:3', 'MIX:4', 'WHAT:4', 'DEP:4', 'CAL:4', 'DVD:4', 'NEWS:4', 'EARN:4', 'MOVE:4', 'FG:4'],
-    MACRO: ['MKT:4', 'RATE:5', 'FG:3', 'ECO:5', 'BRDT:4', 'SECT:3', 'NEWS:5', 'CAL:4', 'HILO:3'],
+    // six panels each, in two calm rows; everything else is one ADD away
+    MORNING: ['MKT:4', 'NEWS:4', 'HEAT:4', 'MOVE:4', 'SECT:4', 'FG:4'],
+    PORTFOLIO: ['PORT:6', 'CHK:6', 'MIX:4', 'WHAT:4', 'CAL:4'],
+    MACRO: ['MKT:4', 'RATE:4', 'ECO:4', 'BRDT:4', 'FG:4', 'CAL:4'],
   };
   const savedLayouts = () => { try { return JSON.parse(localStorage.getItem('pw.desk.layouts')) || {}; } catch (e) { return {}; } };
   const parseLay = (arr) => arr.map((x) => { const [c, w] = String(x).split(':'); return { c, w: +w || null }; }).filter((x) => PANELS[x.c]);
   const layOf = (name) => LAYOUTS[name] || savedLayouts()[name];
-  let open = (() => { try { const a = JSON.parse(localStorage.getItem('pw.desk.open')); if (Array.isArray(a) && a.length) return parseLay(a); } catch (e) { /* first visit */ } return parseLay(LAYOUTS.MORNING); })();
-  let layoutName = localStorage.getItem('pw.desk.layoutName') || 'MORNING';
+  let open = (() => { try { const a = JSON.parse(localStorage.getItem('pw.desk.open2')); if (Array.isArray(a) && a.length) return parseLay(a); } catch (e) { /* first visit */ } return parseLay(LAYOUTS.MORNING); })();
+  let layoutName = localStorage.getItem('pw.desk.layout2') || 'MORNING';
   let maxed = null, dragging = null, addMenu = null;
   const openCodes = () => open.map((x) => x.c + (x.w ? ':' + x.w : ''));
-  const saveOpen = () => { localStorage.setItem('pw.desk.open', JSON.stringify(openCodes())); localStorage.setItem('pw.desk.layoutName', layoutName); };
+  const saveOpen = () => { localStorage.setItem('pw.desk.open2', JSON.stringify(openCodes())); localStorage.setItem('pw.desk.layout2', layoutName); };
   function toolbar() {
     const chip = (name) => el('button', { type: 'button', class: 'chip' + (name === layoutName ? ' on' : ''), onclick: () => useLayout(name), text: name });
-    return el('div', { class: 'term-bar' }, el('span', { class: 'tb-h', text: 'LAYOUT' }), Object.keys(LAYOUTS).map(chip), Object.keys(savedLayouts()).map(chip),
-      link.sec ? el('span', { class: 'chip linked' }, el('i'), `LINKED: ${link.sec.toUpperCase()}`, el('button', { type: 'button', title: 'Unlink', onclick: () => setLink(null), text: '✕' }))
-        : el('span', { class: 'tb-hint', text: 'Click a sector in SECT to link the panels · SAVE <NAME> keeps a layout' }),
-      el('span', { class: 'tb-sp' }), el('button', { type: 'button', class: 'chip add', onclick: (e) => toggleAddMenu(e.currentTarget), text: '+ ADD PANEL' }));
+    return el('div', { class: 'term-bar' }, Object.keys(LAYOUTS).map(chip), Object.keys(savedLayouts()).map(chip),
+      link.sec ? el('span', { class: 'chip linked' }, `LINKED: ${link.sec.toUpperCase()}`, el('button', { type: 'button', title: 'Unlink', onclick: () => setLink(null), text: '✕' })) : null,
+      el('span', { class: 'tb-sp' }), el('button', { type: 'button', class: 'chip add', onclick: (e) => toggleAddMenu(e.currentTarget), text: '+ ADD PANEL', title: 'More panels: portfolio, calendar, earnings, rates, insiders and more' }));
   }
   const FULL = { MKT: 'market.html', NEWS: 'market.html', FG: 'market.html#fear-greed', HEAT: 'map.html', MOVE: 'screener.html#sig=gainers', SECT: 'market.html',
     PORT: 'portfolio.html', CAL: 'calendar.html', WATCH: 'portfolio.html', INS: 'market.html', EARN: 'calendar.html', UVOL: 'screener.html#sig=unusual',
@@ -962,7 +960,7 @@
     try { made = P.make(); } catch (e) { console.error(e); made = { say: 'This panel could not load.', body: el('div') }; }
     const w = o.w || P.w;
     const node = el('section', { class: 'pnl' + (maxed === o.c ? ' max' : ''), 'data-k': o.c, style: { viewTransitionName: 'pnl-' + o.c, animationDelay: `${i * 40}ms` } },
-      el('div', { class: 'pnl-h', draggable: 'true', title: 'Drag to move' }, el('span', { class: 'code', text: o.c }), el('span', { class: 'ttl', text: P.t }),
+      el('div', { class: 'pnl-h', draggable: 'true', title: 'Drag to move' }, el('span', { class: 'ttl', text: P.t }),
         P.link && link.sec ? el('span', { class: 'ltag', text: '● ' + (SHORT[link.sec] || link.sec).toUpperCase() }) : null,
         FULL[o.c] ? el('a', { class: 'pnl-go', href: FULL[o.c], title: 'Open the full page' }, '↗') : null,
         el('button', { type: 'button', class: 'ask', title: 'Ask Claude about this panel', onclick: () => DK.askWith(`On my Market Manager Desk (data from the ${S.asof} ${S.intraday ? 'midday refresh' : 'close'}), the ${P.t} panel${P.link && link.sec ? ` (linked to ${link.sec})` : ''} shows:\n` +
@@ -1043,7 +1041,7 @@
   DK.setLink = setLink;
 
   // ---------- command line ----------
-  const cmdInput = el('input', { type: 'text', placeholder: 'Type a ticker or a command: NVDA, NVDA EARN, AAPL VS MSFT, SCREEN cheap profitable tech, GAINERS, HELP…', 'aria-label': 'Command line', autocomplete: 'off', spellcheck: 'false' });
+  const cmdInput = el('input', { type: 'text', placeholder: 'Type a ticker or a command — try NVDA, AAPL VS MSFT or HELP', 'aria-label': 'Command line', autocomplete: 'off', spellcheck: 'false' });
   const sug = el('div', { class: 'cmd-sug', role: 'listbox' });
   const cmdBar = el('div', { class: 'cmdline off' }, el('span', { class: 'pr', text: '>' }), cmdInput, el('button', { class: 'go', type: 'button', onclick: () => run(cmdInput.value), text: 'GO' }));
   document.body.append(cmdBar, sug);

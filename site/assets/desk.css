@@ -475,3 +475,37 @@ body.tape-live-on .tape-body iframe { height: 72px !important; }
 .dk-mood i { background: var(--txt); animation: none; }
 .dk-btn { border-radius: 4px; }
 .chapter h2, .st-stage text.big, .big-num, .sec-view .sv-t, .dk-note h3 { font-family: "Archivo Black", var(--display); font-weight: 400; letter-spacing: -.01em; }
+
+/* ===== streamlined: fewer, calmer panels; a quiet strip; actions on hover ===== */
+.dk-mode { padding: 0; border: 0; gap: 4px; }
+.dk-mode .pill-bg { display: none; }
+.dk-mode button { padding: 8px 12px; border-radius: 0; font-weight: 500; letter-spacing: .14em; color: var(--dim); }
+.dk-mode button.on { color: var(--txt); box-shadow: inset 0 -1px 0 var(--txt); }
+.dk-clock { font-size: 11px; letter-spacing: .1em; }
+.dk-clock b { font-weight: 500; }
+.dk-asof, .dk-asof.warn { border: 0; background: none; padding: 0; color: var(--faint); font-weight: 500; letter-spacing: .1em; }
+.dk-btn { border-color: transparent; background: none; color: var(--dim); font-weight: 500; letter-spacing: .12em; }
+.dk-btn:hover { color: var(--txt); background: none; }
+.dk-btn.claude { border-color: var(--edge-2); color: var(--txt); }
+.desk-term { padding: 18px 22px 22px; gap: 14px; }
+.term-bar { gap: 2px; padding: 0 0 2px; }
+.term-bar .chip { border: 0; background: none; color: var(--dim); font: 500 11px var(--mono); letter-spacing: .14em; padding: 6px 10px; border-radius: 0; }
+.term-bar .chip:hover { color: var(--txt); }
+.term-bar .chip.on { color: var(--txt); background: none; box-shadow: inset 0 -1px 0 var(--txt); }
+.term-bar .chip.add { color: var(--dim); }
+.term-bar .chip.linked { color: var(--txt); }
+.pnl { border-radius: 6px; background: rgba(14, 19, 28, .6); border-color: var(--edge); box-shadow: none; }
+.pnl-h { padding: 13px 14px 11px 18px; border-bottom-color: rgba(237, 230, 214, .06); gap: 4px; }
+.pnl-h .ttl { font-weight: 500; letter-spacing: .16em; font-size: 11px; color: var(--txt); }
+.pnl-h a.pnl-go, .pnl-h button { opacity: 0; transition: opacity .2s; }
+.pnl:hover .pnl-h a.pnl-go, .pnl:hover .pnl-h button, .pnl:focus-within .pnl-h a.pnl-go, .pnl:focus-within .pnl-h button { opacity: 1; }
+@media (hover: none) { .pnl-h a.pnl-go, .pnl-h button { opacity: 1; } }
+.pnl-say { padding: 14px 18px 4px; font-size: 15px; line-height: 1.4; }
+.pnl-b { padding: 10px 18px 16px; }
+.cmdline .go { background: none; color: var(--txt); border: 1px solid var(--edge-2); font-weight: 500; border-radius: 4px; }
+.cmdline .pr { color: var(--dim); font-weight: 500; }
+/* the layout row takes its own height; two rows of panels fill the screen */
+.desk-term { grid-template-rows: auto; grid-auto-rows: minmax(max(92px, calc((100vh - var(--top, 78px) - 52px - 110px) / 6)), auto); }
+.term-bar { grid-row: 1; }
+.desk-term { grid-auto-rows: max(92px, calc((100vh - var(--top, 78px) - 52px - 128px) / 6)); }
+@media (max-width: 1180px) { .desk-term { grid-auto-rows: 104px; } }
