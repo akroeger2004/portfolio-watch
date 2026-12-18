@@ -93,7 +93,7 @@
   const pfTab = el('a', { class: 'dk-tab', href: 'portfolio.html', text: 'PORTFOLIO', onclick: (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
     e.preventDefault(); pillBg.style.left = pfTab.offsetLeft + 'px'; pillBg.style.width = pfTab.offsetWidth + 'px'; pfTab.classList.add('on');
-    Object.values(modeBtns).forEach((b) => b.classList.remove('on')); setTimeout(() => { location.href = 'portfolio.html'; }, 260);
+    Object.values(modeBtns).forEach((b) => b.classList.remove('on')); setTimeout(() => { location.href = 'portfolio.html'; }, 180);
   } });
   const pillBg = el('span', { class: 'pill-bg' });
   const clock = el('span', { class: 'dk-clock' });
