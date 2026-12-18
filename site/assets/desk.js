@@ -97,6 +97,7 @@
     clock, asof,
     el('div', { class: 'dk-mode', role: 'group', 'aria-label': 'View' }, pillBg, modeBtns.brief, modeBtns.term),
     el('div', { class: 'dk-right' },
+      el('a', { class: 'dk-btn', href: 'portfolio.html', title: 'Your portfolio hub' }, el('span', { class: 'dk-hide-sm', text: 'PORTFOLIO' }), el('span', { class: 'dk-show-sm', text: '◍' })),
       el('button', { class: 'dk-btn', type: 'button', 'aria-haspopup': 'true', title: 'The detailed pages', onclick: (e) => { e.stopPropagation(); PW.exploreMenu(e.currentTarget); } }, el('span', { class: 'dk-hide-sm', text: 'EXPLORE ▾' }), el('span', { class: 'dk-show-sm', text: '☰' })),
       el('button', { class: 'dk-btn claude', type: 'button', onclick: () => PW.ask(), title: 'Copy this view and open Claude' }, el('span', { class: 'dk-hide-sm', text: 'ASK CLAUDE' }), el('span', { class: 'dk-show-sm', text: '✦' })))));
   let pagesMenu = null;
@@ -998,18 +999,17 @@
   const LAYOUTS = {
     // an overview on top, then twelve panels in four rows; everything else is one ADD away
     MORNING: ['HEAT:4', 'NEWS:4', 'MOVE:4', 'IDX:4', 'SECT:4', 'FG:4', 'EARN:4', 'CAL:4', 'MKT:4', 'UVOL:4', 'INSC:4', 'ANR:4'],
-    PORTFOLIO: ['ALRT:4', 'RET:4', 'RISK:4', 'REB:4', 'DEP:4', 'MIX:4', 'CORR:4', 'CHK:4', 'WHAT:4', 'DVD:4', 'CAL:4', 'WATCH:4'],
     MACRO: ['RATE:4', 'ECO:4', 'BRDT:4', 'FG:4', 'SECT:4', 'CAL:4', 'MKT:4', 'HILO:4', 'IDX:4', 'NEWS:4', 'EARN:4', 'ANR:4'],
   };
   const savedLayouts = () => { try { return JSON.parse(localStorage.getItem('pw.desk.layouts')) || {}; } catch (e) { return {}; } };
   const parseLay = (arr) => arr.map((x) => { const [c, w] = String(x).split(':'); return { c, w: +w || null }; }).filter((x) => PANELS[x.c]);
   const layOf = (name) => LAYOUTS[name] || savedLayouts()[name];
-  let open = (() => { try { const a = JSON.parse(localStorage.getItem('pw.desk.open6')); if (Array.isArray(a) && a.length) return parseLay(a); } catch (e) { /* first visit */ } return parseLay(LAYOUTS.MORNING); })();
-  let layoutName = localStorage.getItem('pw.desk.layout6') || 'MORNING';
+  let open = (() => { try { const a = JSON.parse(localStorage.getItem('pw.desk.open7')); if (Array.isArray(a) && a.length) return parseLay(a); } catch (e) { /* first visit */ } return parseLay(LAYOUTS.MORNING); })();
+  let layoutName = localStorage.getItem('pw.desk.layout7') || 'MORNING';
   let maxed = null, dragging = null, addMenu = null;
   const PANEL_PER = (() => { try { return JSON.parse(localStorage.getItem('pw.desk.per')) || {}; } catch (e) { return {}; } })();  // each panel's chosen period
   const openCodes = () => open.map((x) => x.c + (x.w ? ':' + x.w : ''));
-  const saveOpen = () => { localStorage.setItem('pw.desk.open6', JSON.stringify(openCodes())); localStorage.setItem('pw.desk.layout6', layoutName); };
+  const saveOpen = () => { localStorage.setItem('pw.desk.open7', JSON.stringify(openCodes())); localStorage.setItem('pw.desk.layout7', layoutName); };
   function toolbar() {
     const chip = (name) => el('button', { type: 'button', class: 'chip' + (name === layoutName ? ' on' : ''), onclick: () => useLayout(name), text: name });
     return el('div', { class: 'term-bar' }, Object.keys(LAYOUTS).map(chip), Object.keys(savedLayouts()).map(chip),
@@ -1130,7 +1130,7 @@
   const HELP = [
     ['Look something up', [['NVDA', 'Open a stock or ETF'], ['NVDA EARN', 'Its earnings (also INS, ANR, DVD, PEERS, HOLD, NEWS, STAKE)'], ['NVDA VS AMD', 'Compare two to six'], ['SCREEN cheap profitable tech', 'A screen in plain English']]],
     ['Lists', [['GAINERS · LOSERS', 'Today’s top movers'], ['HIGHS · LOWS', 'New 52-week highs and lows'], ['UNUSUAL · ACTIVE', 'Unusual volume, most traded'], ['OVERSOLD · OVERBOUGHT', 'RSI extremes'], ['SIG GOLDEN', 'Any signal: GOLDEN, DEATH, GAPUP, VALUE, GROWTH, DIVIDEND, EARNINGS']]],
-    ['Panels', [['NEWS, MKT, PORT…', 'Expand a panel, or open it if it is closed'], ['ADD RATE', 'Add a panel'], ['SECT ENERGY', 'Link the panels to a sector; UNLINK clears it'], ['LAYOUT MACRO', 'Switch layout: MORNING, PORTFOLIO, MACRO'], ['SAVE MINE', 'Save this layout; FORGET MINE deletes it'], ['RESET', 'Back to the morning layout']]],
+    ['Panels', [['NEWS, MKT, PORT…', 'Expand a panel, or open it if it is closed'], ['ADD RATE', 'Add a panel'], ['SECT ENERGY', 'Link the panels to a sector; UNLINK clears it'], ['LAYOUT MACRO', 'Switch layout: MORNING or MACRO (your portfolio lives on the Portfolio page)'], ['SAVE MINE', 'Save this layout; FORGET MINE deletes it'], ['RESET', 'Back to the morning layout']]],
     ['The Desk', [['BRIEF · TERM', 'Story or terminal'], ['PLAY', 'Play the story'], ['WEEK · MONTH · YTD · DAY', 'Tell the story for a longer stretch'], ['LIVE', 'Live prices in the tape'], ['CLAUDE', 'Ask Claude about this view']]],
     ['Pages', [['MAP ENERGY', 'The market map, optionally one sector'], ['PORTFOLIO · TODAY · SCRN · MARKET', 'Open a page'], ['CALENDAR · INSIDERS · ABOUT', 'Open a page']]],
   ];

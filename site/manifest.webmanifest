@@ -1,7 +1,7 @@
 {
   "name": "Market Manager",
   "short_name": "Market Manager",
-  "description": "A personal market terminal: the day as a story, a desk to dig in, and portfolio analytics, updated after every close.",
+  "description": "A personal market terminal: the day as a story and your portfolio at the center, updated about hourly from pre-market to after hours.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

@@ -11,8 +11,8 @@ PW.boot('portfolio.html', async (main) => {
   main.replaceChildren();
 
   const head = el('div', { class: 'page-head' },
-    el('div', null, el('h1', { text: 'Your portfolio' }),
-      el('div', { class: 'sub', text: `Prices as of the ${fmt.dateLong(S.asof)} close. Your holdings are stored only in this browser.` })),
+    el('div', null, el('h1', { text: 'Portfolio' }),
+      el('div', { class: 'sub', text: `${S.intraday ? `Prices from ${new Date(S.built).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} New York time` : `Prices as of the ${fmt.dateLong(S.asof)} close`}, refreshed about hourly from 7:30 a.m. to 7:30 p.m. Your holdings are stored only in this browser.` })),
     el('div', { class: 'row' },
       el('button', { class: 'btn', onclick: () => editor(PF.load() || PF.blank()) }, 'Edit holdings'),
       el('button', { class: 'btn', onclick: () => importer() }, 'Import CSV'),
@@ -42,7 +42,14 @@ PW.boot('portfolio.html', async (main) => {
       `No market data for ${v.missing.join(', ')}. Check the symbol in Edit holdings (use the exchange ticker, for example BRK-B).`));
   }
 
-  // ---- tiles ----
+  // ---- the hub: the holdings picture, the live value, what moved you; then the sections as tabs ----
+  const hub = HUB.build({ S, v, lt, cal, today, D });
+  main.append(hub.node);
+  const tabBar = HUB.tabs(main, [['overview', 'Overview'], ['holdings', 'Holdings'], ['performance', 'Performance'], ['allocation', 'Allocation'], ['plan', 'Plan'], ['income', 'Income'], ['risk', 'Risk']]);
+  main.append(tabBar);
+  const tab = (node, k) => { if (node) node.dataset.tab = k; return node; };
+
+  // ---- tiles (kept for their numbers; the hub shows them) ----
   const tiles = el('div', { class: 'tiles' });
   const tile = (label, value, delta, foot) => el('div', { class: 'tile' }, el('div', { class: 'label', text: label }),
     el('div', { class: 'value', text: value }), delta ? el('div', { class: 'delta' }, delta) : null, foot ? el('div', { class: 'foot' }, foot) : null);
@@ -60,7 +67,7 @@ PW.boot('portfolio.html', async (main) => {
   if (fg) tiles.append(el('a', { href: 'market.html', class: 'tile', style: { color: 'inherit', textDecoration: 'none' } },
     el('div', { class: 'label', text: 'Fear & Greed (CNN)' }), el('div', { class: 'value', text: fmt.num(fg.score, 0) }),
     el('div', { class: 'delta', style: { textTransform: 'capitalize' } }, fg.rating), el('div', { class: 'foot', text: `A week ago ${fmt.num(fg.previous['1_week'], 0)}` })));
-  main.append(tiles);
+
 
   // ---- holdings table and allocation ----
   const holdCard = el('section', { class: 'card section' }, el('div', { class: 'card-head' }, el('h2', { text: 'Holdings' }),
@@ -97,16 +104,15 @@ PW.boot('portfolio.html', async (main) => {
         { fmt: (x) => fmt.pct(x, 1), color: PW.css('--series-1') }),
       el('div', { class: 'note', text: 'Hover a sector to see its weight in the S&P 500.' }));
   }
-  main.append(holdCard);
-  const watchCard = el('section', { class: 'card section' });
+  main.append(tab(holdCard, 'holdings'));
+  const watchCard = tab(el('section', { class: 'card section' }), 'holdings');
   main.append(watchCard);
   drawWatch();
   document.addEventListener('watchchange', drawWatch);
-  main.append(depositCard());
+  main.append(tab(HUB.labCard({ S, v }), 'plan'), tab(depositCard(), 'plan'), tab(HUB.incomeCard({ v, cal, today }), 'income'));
 
   // ---- checks and look-through ----
-  const grid2 = el('div', { class: 'grid cols-3 section' });
-  const flagsCard = el('section', { class: 'card span-2' }, el('div', { class: 'card-head' }, el('h2', { text: 'Things to look at' }),
+  const flagsCard = el('section', { class: 'card section' }, el('div', { class: 'card-head' }, el('h2', { text: 'Things to look at' }),
     el('span', { class: 'muted small', text: 'Rule-based checks on your holdings. Facts to weigh, not instructions.' })));
   const flagsBox = el('div', { class: 'flags' }, el('div', { class: 'muted', text: 'Checking…' }));
   flagsCard.append(flagsBox);
@@ -123,8 +129,8 @@ PW.boot('portfolio.html', async (main) => {
     ownCard.append(el('div', { class: 'note', text: `You own a slice of ${fmt.int(n)} companies.` +
       (lt.unlisted > 1 ? ` ${fmt.money(lt.unlisted)} sits in fund holdings outside each fund's top ten.` : '') }));
   }
-  grid2.append(flagsCard, allocCard);
-  main.append(grid2);
+  allocCard.classList.add('section');
+  main.append(tab(flagsCard, 'overview'), tab(allocCard, 'allocation'));
 
   // ---- heatmap of holdings ----
   const mapCard = el('section', { class: 'card span-2' });
@@ -134,7 +140,7 @@ PW.boot('portfolio.html', async (main) => {
   mapCard.append(el('div', { class: 'card-head' }, el('h2', { text: 'Holdings map' }),
     PW.seg(periods, period, (x) => { period = x; drawMap(); })), mapBox,
     el('div', { class: 'note', text: 'Each box is sized by what the position is worth and colored by its change. Gray is flat.' }));
-  const grid3 = el('div', { class: 'grid cols-3 section' });
+  const grid3 = tab(el('div', { class: 'grid cols-3 section' }), 'allocation');
   grid3.append(ownCard, mapCard);
   main.append(grid3);
   function drawMap() {
@@ -178,11 +184,10 @@ PW.boot('portfolio.html', async (main) => {
       el('button', { class: 'btn small primary', type: 'button', onclick: () => { if (m.value) { PF.save({ ...PF.load(), since: m.value }); location.reload(); } } }, 'Use it'),
       el('span', { class: 'muted small', text: 'The chart and returns will start there.' })));
   }
-  main.append(perfCard);
+  main.append(tab(perfCard, 'performance'));
   // what a wealth platform reports: returns from your transactions, rebalancing to targets, risk and stress tests
-  main.append(PRO_UI.perfCard({ today, cal }), PRO_UI.rebalCard({ v, S }), PRO_UI.riskCard({ v }));
-  // the section bar and today's alerts, once every card is on the page
-  requestAnimationFrame(() => { const bar = PRO_UI.nav(main); if (bar) head.after(bar); head.after(PRO_UI.alertsCard({ v, lt, S, cal, today })); });
+  main.append(tab(PRO_UI.perfCard({ today, cal }), 'performance'), tab(PRO_UI.rebalCard({ v, S }), 'plan'), tab(PRO_UI.riskCard({ v }), 'risk'));
+  tabBar.after(tab(PRO_UI.alertsCard({ v, lt, S, cal, today }), 'overview'));
   let perfText = '';
   async function drawPerf() {
     const h = await PF.history(v, PERIOD_OPTS[perfPeriod]);
@@ -204,7 +209,8 @@ PW.boot('portfolio.html', async (main) => {
   }
 
   // ---- upcoming ----
-  const upCard = el('section', { class: 'card section' }, el('div', { class: 'card-head' }, el('h2', { text: 'Coming up for your holdings' }),
+  const upCard = tab(el('section', { class: 'card section' }), 'overview');
+  upCard.append( el('div', { class: 'card-head' }, el('h2', { text: 'Coming up for your holdings' }),
     el('a', { href: 'calendar.html', text: 'Full calendar →' })));
   const upBox = el('div', null, el('div', { class: 'muted', text: 'Working out how your holdings moved on past event days…' }));
   upCard.append(upBox);
@@ -216,8 +222,9 @@ PW.boot('portfolio.html', async (main) => {
   perfTile.querySelector('.value').className = 'value ' + PW.cls(first.ret);
   perfTile.querySelector('.foot').textContent = `S&P 500 ${fmt.signedPct(first.spyRet, 1)} · today's shares, held ${since ? 'since ' + sinceLabel : 'all year'}`;
   const hist = await PF.history(v, { days: 600 });
-  main.insertBefore(insightsCard(first), grid3);
-  grid3.after(explorerCard(), whatIfCard(hist));
+  hub.setPerf(first, since ? 'Since ' + sinceLabel : 'Your mix, 1 year');
+  main.insertBefore(tab(insightsCard(first), 'overview'), grid3);
+  grid3.after(tab(explorerCard(), 'allocation'), tab(whatIfCard(hist), 'risk'));
   v.rows.forEach((r) => {
     const c = hist.H[r.s] && hist.H[r.s].c;
     if (c && sparkCells[r.s]) sparkCells[r.s].replaceChildren(PW.spark(c.slice(-126)));
@@ -275,7 +282,7 @@ PW.boot('portfolio.html', async (main) => {
     el('div', null, el('div', { class: 'ft' }, f.href ? el('a', { href: f.href, text: f.title }) : f.title), el('div', { class: 'fd', text: f.detail }))))
     : [el('div', { class: 'muted', text: 'Nothing stands out today.' })]));
 
-  PW.claude.page = () => 'I am on the Portfolio page. Checks it shows:\n' + fl.map((f) => `- ${f.title}: ${f.detail}`).join('\n') +
+  PW.claude.page = () => hub.text() + ' I am on the Portfolio page. Checks it shows:\n' + fl.map((f) => `- ${f.title}: ${f.detail}`).join('\n') +
     (upcoming.length ? '\nComing up:\n' + upcoming.slice(0, 8).map((u) => `- ${u.title}. ${u.detail}`).join('\n') : '') +
     '\n' + perfText + (since ? ` I started investing in ${sinceLabel}.` : '') + (calcText ? '\n' + calcText : '') + (calcWhatIf ? '\n' + calcWhatIf : '');
 

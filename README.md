@@ -21,7 +21,8 @@ leave the browser.
 
 **Highlights**
 
-- **Home, Brief, Desk, Explore:** one path through the site. The home page opens on the name, the Brief tells the day, the Desk digs in, and Explore holds the detailed pages.
+- **Home, Brief, Portfolio, Explore:** one path through the site. The home page opens on the name, the Brief tells the day, the Portfolio hub is where you manage your money, and Explore holds the market desk and every market tool.
+- **The Portfolio hub:** your holdings as one packed picture of bubbles sized by value, seen through five lenses: today's move (with pre-market and after-hours prices), gain since bought, look-through (each fund bursts into the companies inside it, merged across funds), through time (replay your holdings from the day you started) and what if (try buys and sales and see every weight, sector, beta, yield, fee and company count change, then backtest it or apply it). Beside it: the live value and the holding you pick; below it, what moved you today and seven tabs (overview, holdings, performance, allocation, plan, income, risk).
 - **The Brief and the Desk:** *Brief* tells the session in ten scrolling chapters while the 503
   S&P 500 companies move as one canvas of dots between a price line, a crowd of daily moves, a
   breadth waffle, sector columns, the biggest movers with the headline behind each, an
@@ -59,9 +60,9 @@ leave the browser.
 
 | Page | What it shows |
 |---|---|
-| **Home** (`index.html`) | The opening: fine particles stream in along a curl-noise current and engrave the name, then the tagline and the three ways in: Brief, Desk and Explore. |
-| **Brief** (`brief.html`) and **Desk** (`desk.html`) | The day in one full-screen view, with a catch-up ("since you were last here") after each new close. *Brief*: ten chapters with one chart that changes shape as you scroll; switch it to the week, month or year, replay the last 60 sessions, or press Play. *Desk*: three tabs, each with an overview (the day's headline and key numbers; your total, returns and allocation; rates and the economy) and twelve panels from 27 (markets, headlines, Fear & Greed, heat map with a 60-day replay, movers, what moved the index, sectors with a rotation map, earnings scatter, calendar, your returns, risk and stress tests, rebalancing, the deposit planner, sector mix, correlations, checks, what-if, dividends, watchlist, breadth, rates, economy, insider trades and clusters, analyst changes, highs and lows, signals). Each panel flips to explain itself and expands into a detailed view; panels can be added, dragged, linked to a sector and saved as layouts, and a command line runs it all (type `HELP`). |
-| **Portfolio** (`portfolio.html`) | Holdings (value, day change, cost, gain, 52-week range, RSI, trend, earnings, sparkline); totals against cost and against money deposited; a watchlist; a deposit calculator; rule-based checks; what the ETFs really hold; a holdings heatmap; findings; **performance from your transactions** (time- and money-weighted returns, gain and contribution by holding, realized gains, broker activity import); **rebalancing to targets** (new money only or buy and sell, drift bands, tax cost of sales); a **risk report with stress tests**; performance of your current holdings against the S&P 500; and what is coming up, with how much your holdings usually move on those days. |
+| **Home** (`index.html`) | The opening: fine particles stream in along a curl-noise current and engrave the name, then the tagline and the three ways in: Brief, Portfolio and Explore. |
+| **Brief** (`brief.html`) and the **market desk** (`desk.html`, under Explore) | The day in one full-screen view, with a catch-up ("since you were last here") after each new close. *Brief*: ten chapters with one chart that changes shape as you scroll; switch it to the week, month or year, replay the last 60 sessions, or press Play. *Desk*: two tabs, Morning and Macro, each with an overview (the day's headline and key numbers; rates and the economy) and twelve panels from 27 (markets, headlines, Fear & Greed, heat map with a 60-day replay, movers, what moved the index, sectors with a rotation map, earnings scatter, calendar, your returns, risk and stress tests, rebalancing, the deposit planner, sector mix, correlations, checks, what-if, dividends, watchlist, breadth, rates, economy, insider trades and clusters, analyst changes, highs and lows, signals). Each panel flips to explain itself and expands into a detailed view; panels can be added, dragged, linked to a sector and saved as layouts, and a command line runs it all (type `HELP`). |
+| **Portfolio** (`portfolio.html`) | The hub: the holdings picture with its five lenses, the latest value including pre-market and after-hours trades, the selected holding, and what moved you today. Then tabs: *Overview* (alerts, checks, findings, what is coming up), *Holdings* (the table and watchlist), *Performance* (returns from your transactions: time- and money-weighted, against the S&P 500, realized gains), *Allocation* (sectors, look-through, overlap, the holdings map and sunburst), *Plan* (the scenario lab's one-year backtest of a what-if, the deposit calculator, rebalancing by holding or asset class), *Income* (dividends expected over the next twelve months by month and holding) and *Risk* (Sharpe, drawdowns, value at risk, stress tests and market shocks). |
 | **Screener** | About 8,800 US stocks and liquid ETFs. Finviz-style filters (descriptive, fundamental, technical), a min/max range on any number, sixteen one-click signals, nine views including dividends, a chart grid and your own columns, stars for the watchlist, ticks to compare, saved screens, CSV export and an "Ask Claude about these" button. The whole screen lives in the URL. |
 | **Map** | Treemaps of the S&P 500, Nasdaq-100, stocks over $10B, $2B–$10B, ETFs, what is inside a fund, or what you own. Size by market value, dollar volume or equally; color by change or by change against the S&P 500, from 1 day to 1 year. Click a sector to zoom into its industries; hover for a six-month chart. |
 | **Market** | Findings, CNN's Fear & Greed Index (its seven parts, history, time in each zone, what the S&P 500 did after similar readings), indices and futures, sector performance and rotation, breadth, Treasury yields and credit, the economy (inflation, jobs, GDP, retail sales, sentiment, mortgage rates), an earnings season scoreboard, sector valuations and industry groups. |
@@ -99,11 +100,13 @@ APIs, so the pipeline treats a failed source as normal: it keeps the previous da
 ## How it runs
 
 `.github/workflows/nightly.yml` runs on weekdays after the close, with a backup run later in the
-evening that only works if the first did not finish (GitHub sometimes drops scheduled runs). An
-hourly run while the market is open (`--midday`, 9:30 a.m. to 4 p.m. New York time) refreshes prices
-and headlines; it skips fundamentals, the daily snapshot and the report, and the site labels its
-prices with the time of the update rather than as closing prices. Hourly runs have their own queue and
-skip themselves outside market hours, so a late start can never overwrite the after-close build. Every run also fixes bad prints: a one-day spike that fully
+evening that only works if the first did not finish (GitHub sometimes drops scheduled runs). Hourly
+runs from 7:30 a.m. to 7:30 p.m. New York time (`--midday`) refresh prices and headlines, including
+pre-market and after-hours trades (columns `xp`, `xc`, `xs`, and `session` in `screener.json`); they
+skip fundamentals, the daily snapshot and the report. During the session the site labels prices with
+the time of the update; after the close it keeps the closing prices and shows the after-hours move
+beside them. Hourly runs have their own queue, never save state, and after 4:05 p.m. wait until the
+after-close build has finished, so a late start can never overwrite it. Every run also fixes bad prints: a one-day spike that fully
 reverses the next day is replaced by the average of its neighbours.
 
 1. Loads `state/` from the `state` branch: fundamentals, calendars, insider trades, change logs and

@@ -48,6 +48,19 @@ def main():
         print(f"desk: {panels} panels, opened tab {tab!r}, {chapters} chapters, errors {errors}")
         if panels < 6 or tab != "EARNINGS" or chapters < 8 or errors:
             failures.append(("desk interactions", [panels, tab, chapters] + errors))
+        # the portfolio hub, on the made-up sample portfolio: every lens draws bubbles without errors
+        errors.clear()
+        page.goto(BASE + "portfolio.html#sample", wait_until="load")
+        page.wait_for_timeout(8000)
+        counts = {}
+        for lens in ["Today", "Since bought", "Look through", "Through time", "What if"]:
+            page.evaluate("(k) => [...document.querySelectorAll('.hub-lens button')].find(b => b.textContent === k).click()", lens)
+            page.wait_for_timeout(2500)
+            counts[lens] = page.evaluate("document.querySelectorAll('.hub-svg .hb').length")
+        tabs = page.evaluate("document.querySelectorAll('.hub-tabs button').length")
+        print(f"hub: bubbles per lens {counts}, {tabs} tabs, errors {errors}")
+        if min(counts.values()) < 5 or tabs < 7 or errors:
+            failures.append(("portfolio hub", [counts, tabs] + errors))
         browser.close()
     if failures:
         print("FAILED:", failures)

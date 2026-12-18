@@ -25,6 +25,7 @@ COLS = [
     "pw", "pm", "pq", "ph", "pytd", "py", "p2y",
     "rsi", "s20", "s50", "s200", "h52", "l52", "dd", "vol1m", "beta", "beta5", "gap", "streak",
     "gc", "dc", "nh", "nl", "earn", "earnt", "er", "aum", "yld", "ipo", "emp", "fd", "divrate", "exdiv", "tlo", "thi",
+    "xp", "xc", "xs",  # pre-market or after-hours price, its change from the regular close, and which ("pre"/"post")
 ]
 MIN_ETF_VOLUME = 20000
 
@@ -237,7 +238,9 @@ def build(args):
         row[COLS.index("tlo")] = price_round(f.get("targetLo"))
         row[COLS.index("thi")] = price_round(f.get("targetHi"))
         rows.append(row)
-    write_json(run.out / "screener.json", {"asof": dates[-1], "built": utc_now(), "intraday": bool(args.midday), "cols": COLS, "rows": rows})
+    session = session_of(quotes.get("SPY"))
+    intraday = bool(args.midday) and session == "open"  # an hourly run outside the session keeps the closing prices
+    write_json(run.out / "screener.json", {"asof": dates[-1], "built": utc_now(), "intraday": intraday, "session": session, "cols": COLS, "rows": rows})
     log(f"screener: {len(rows)} rows")
 
     div_hist = calendars.dividends_by_symbol(div_store)
@@ -302,7 +305,7 @@ def build(args):
         "news": len((headlines or {}).get("by", {})),
     }
     status = {
-        "run_time": utc_now(), "built": utc_now(), "asof": dates[-1], "today": run.today, "intraday": bool(args.midday),
+        "run_time": utc_now(), "built": utc_now(), "asof": dates[-1], "today": run.today, "intraday": intraday, "session": session,
         "first_run_date": days[0] if days else run.today, "days_with_success": len(days),
         "items": len(rows), "new_today": len(new_today), "gone_today": len(gone_today),
         "seconds": round(time.time() - run.start),
@@ -340,6 +343,22 @@ def utc_now():
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def session_of(q):
+    """'pre', 'open', 'post' or 'closed', from a quote's marketState."""
+    m = (q or {}).get("marketState") or ""
+    return {"PRE": "pre", "PREPRE": "pre", "REGULAR": "open", "POST": "post", "POSTPOST": "post"}.get(m, "closed")
+
+
+def extended(q):
+    """The newest pre-market or after-hours trade, if it came after the regular session's last trade."""
+    rt = q.get("regularMarketTime") or 0
+    if session_of(q) == "pre" and q.get("preMarketPrice") and (q.get("preMarketTime") or 0) > rt:
+        return q["preMarketPrice"], q.get("preMarketChangePercent"), "pre"
+    if q.get("postMarketPrice") and (q.get("postMarketTime") or 0) > rt:
+        return q["postMarketPrice"], q.get("postMarketChangePercent"), "post"
+    return None, None, None
+
+
 def screener_row(s, stock, etf_name, q, t, f, sp500, ndx, next_earn, today):
     is_etf = stock is None
     price = q.get("regularMarketPrice") or (stock or {}).get("price")
@@ -367,7 +386,9 @@ def screener_row(s, stock, etf_name, q, t, f, sp500, ndx, next_earn, today):
         ind = f.get("industry") or stock["industry"]
         ctry = f.get("country") or stock["country"]
         mcap = q.get("marketCap") or stock.get("mcap")
+    xp, xc, xs = extended(q)
     v = {
+        "xp": price_round(xp), "xc": rnd(xc), "xs": xs,
         "t": s, "n": name, "type": "etf" if is_etf else "stock", "sec": sec, "ind": ind, "ctry": ctry,
         "exch": q.get("fullExchangeName"), "idx": idx or None, "mcap": rnd(mcap, 0),
         "price": price_round(price), "chg": rnd(q.get("regularMarketChangePercent") if q.get("regularMarketChangePercent") is not None else (stock or {}).get("chg")),

@@ -4,7 +4,8 @@ on:
   schedule:
     - cron: "45 21 * * 1-5"   # weekdays 4:45 p.m. New York time in winter (5:45 p.m. in summer), after the close
     - cron: "30 23 * * 1-5"   # backup: GitHub sometimes drops a scheduled run; this one only works if the first did not finish
-    - cron: "35 13-20 * * 1-5"  # hourly while the market is open: prices and headlines only (runs outside 9:30 a.m.-4:05 p.m. New York time skip themselves)
+    - cron: "35 11-23 * * 1-5"  # hourly, pre-market to after hours: prices and headlines only (runs outside 7 a.m.-8:05 p.m. New York time skip themselves)
+    - cron: "35 0 * * 2-6"      # the evening after-hours run (UTC is already the next day)
   workflow_dispatch:
     inputs:
       fund_budget:
@@ -28,7 +29,7 @@ permissions:
 
 concurrency:
   # hourly runs get their own queue, so a late one can never cancel the after-close build waiting in line
-  group: ${{ github.event.schedule == '35 13-20 * * 1-5' && 'intraday' || 'nightly' }}
+  group: ${{ contains(fromJSON('["35 11-23 * * 1-5","35 0 * * 2-6"]'), github.event.schedule) && 'intraday' || 'nightly' }}
   cancel-in-progress: false
 
 jobs:
@@ -59,12 +60,13 @@ jobs:
             echo "Today's build already finished; nothing to do."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-          # hourly runs only while the market is open (GitHub often starts scheduled runs late, and a late
-          # intraday run must not overwrite the after-close build)
-          if [ "${{ github.event.schedule }}" = "35 13-20 * * 1-5" ]; then
-            hm=$(TZ=America/New_York date +%H%M)
-            if [ "$hm" -lt 0930 ] || [ "$hm" -gt 1605 ] || [ "$(cat state/last_success 2>/dev/null)" = "$today" ]; then
-              echo "Outside market hours ($hm New York time) or today's close is already built; nothing to do."
+          # hourly runs: 7 a.m. to 8:05 p.m. New York time. GitHub often starts scheduled runs late, so after 4:05 p.m.
+          # they wait for the after-close build to finish (last_success) and never overwrite it.
+          if [ "${{ contains(fromJSON('["35 11-23 * * 1-5","35 0 * * 2-6"]'), github.event.schedule) }}" = "true" ]; then
+            hm=$((10#$(TZ=America/New_York date +%H%M)))
+            done_today=$([ "$(cat state/last_success 2>/dev/null)" = "$today" ] && echo yes || echo no)
+            if [ "$hm" -lt 700 ] || [ "$hm" -gt 2005 ] || { [ "$hm" -gt 1605 ] && [ "$done_today" = no ]; }; then
+              echo "Hourly run skipped at $hm New York time (after-close build done today: $done_today)."
               echo "skip=true" >> "$GITHUB_OUTPUT"
             fi
           fi
@@ -74,10 +76,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python -m pw.build --minutes 45 --fund-budget "${{ inputs.fund_budget || '2000' }}" \
-            ${{ (github.event.schedule == '35 13-20 * * 1-5' || inputs.midday == 'true') && '--midday' || '' }} \
-            ${{ (github.event.schedule != '35 13-20 * * 1-5' && inputs.midday != 'true' && (github.event_name == 'schedule' || inputs.issue != 'false')) && '--issue' || '' }}
+            ${{ (contains(fromJSON('["35 11-23 * * 1-5","35 0 * * 2-6"]'), github.event.schedule) || inputs.midday == 'true') && '--midday' || '' }} \
+            ${{ (!contains(fromJSON('["35 11-23 * * 1-5","35 0 * * 2-6"]'), github.event.schedule) && inputs.midday != 'true' && (github.event_name == 'schedule' || inputs.issue != 'false')) && '--issue' || '' }}
       - name: Save state (one commit, replaced every run, so history does not pile up)
-        if: steps.check.outputs.skip != 'true'
+        # hourly runs change nothing the next build needs, and skipping this keeps them from racing the nightly push
+        if: steps.check.outputs.skip != 'true' && !contains(fromJSON('["35 11-23 * * 1-5","35 0 * * 2-6"]'), github.event.schedule)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

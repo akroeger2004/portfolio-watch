@@ -115,7 +115,7 @@ const PW = (() => {
         const by = {};
         rows.forEach((o) => { by[o.t] = o; });
         PW_ASOF.v = String(d.built || d.asof || '').replace(/[^0-9A-Za-z]/g, '');
-        return { asof: d.asof, built: d.built, intraday: !!d.intraday, cols: d.cols, rows, by };
+        return { asof: d.asof, built: d.built, intraday: !!d.intraday, session: d.session || null, cols: d.cols, rows, by };
       });
     }
     return screenerP;
@@ -155,16 +155,15 @@ const PW = (() => {
 
   // ---------- frame ----------
   const PAGES = [
-    ['index.html', 'Home'], ['brief.html', 'Brief'], ['desk.html', 'Desk'], ['portfolio.html', 'Portfolio'], ['market.html', 'Market'], ['map.html', 'Map'],
+    ['index.html', 'Home'], ['brief.html', 'Brief'], ['portfolio.html', 'Portfolio'], ['desk.html', 'Desk'], ['market.html', 'Market'], ['map.html', 'Map'],
     ['screener.html', 'Screener'], ['compare.html', 'Compare'], ['calendar.html', 'Calendar'], ['insiders.html', 'Insiders'], ['about.html', 'About'],
   ];
-  // the path through the site: Home, then the Brief, then the Desk, then the detailed pages under Explore
-  const MAIN = [['index.html', 'Home'], ['brief.html', 'Brief'], ['desk.html', 'Desk']];
+  // the path through the site: Home, then the Brief (the day), then the Portfolio hub (your money), then every market tool under Explore
+  const MAIN = [['index.html', 'Home'], ['brief.html', 'Brief'], ['portfolio.html', 'Portfolio']];
   const EXPLORE = [
-    ['Markets', [['market.html', 'Market', 'Fear & Greed, breadth, rates, the economy'], ['map.html', 'Map', 'Heatmaps and the 60-day replay']]],
+    ['Markets', [['desk.html', 'Market desk', 'The terminal: panels and a command line'], ['market.html', 'Market', 'Fear & Greed, breadth, rates, the economy'], ['map.html', 'Map', 'Heatmaps and the 60-day replay']]],
     ['Research', [['screener.html', 'Screener', '8,800 stocks and ETFs, 60+ filters'], ['compare.html', 'Compare', 'Up to eight side by side']]],
     ['Events', [['calendar.html', 'Calendar', 'Earnings, economy, dividends, IPOs'], ['insiders.html', 'Insiders', 'Executives’ buys and sales']]],
-    ['You', [['portfolio.html', 'Portfolio', 'Holdings, look-through, what-if, calculator']]],
     ['Project', [['about.html', 'About', 'How it is built, and who built it']]],
   ];
   let exploreNode = null;

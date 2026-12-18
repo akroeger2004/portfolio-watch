@@ -19,7 +19,7 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const root = document.getElementById('home');
   const WORD = 'MARKET MANAGER';
-  const TAGLINE = 'A personal market terminal — the day as a story, a desk to dig in';
+  const TAGLINE = 'A personal market terminal — the day as a story, your portfolio at the center';
   const INK = '#0B0F17', IVORY = '237, 230, 214';
   const [M0, st] = await Promise.all([PW.optional('market.json'), PW.optional('status.json')]);
   await Promise.all([document.fonts.load('400 120px "Archivo Black"'), document.fonts.load('400 20px "IBM Plex Mono"')]).catch(() => null);
@@ -41,15 +41,15 @@
   const below = el('div', { class: 'h-below' },
     el('nav', { class: 'h-index', 'aria-label': 'Start here' },
       item('01', 'Brief', 'The day, in two minutes', spx ? `${verb}${lead ? `; ${lead.name.toLowerCase()} led` : ''} · ${fmt.signedPct(spx.chg)}` : 'Eleven short chapters', 'brief.html'),
-      item('02', 'Desk', 'A terminal for digging in', '24 panels · NVDA EARN · AAPL VS MSFT', 'desk.html'),
-      item('03', 'Explore', 'Every chart and table', 'Market · Map · Screener · Calendar · Portfolio', null, () => { explore.hidden = !explore.hidden; })),
+      item('02', 'Portfolio', 'Your holdings, live', (() => { const pf = PF.load(); return pf && pf.positions && pf.positions.length ? `${pf.positions.length} holdings · look-through · what if` : 'Try the sample, or add yours'; })(), 'portfolio.html'),
+      item('03', 'Explore', 'Every chart and table', 'Market desk · Map · Screener · Calendar', null, () => { explore.hidden = !explore.hidden; })),
     explore,
     el('footer', { class: 'h-foot' }, asof ? `Data as of the ${fmt.date(asof)} ${st && st.intraday ? 'intraday update' : 'close'} · ` : '', 'Built by ',
       el('a', { href: A.linkedin || A.github, target: '_blank', rel: 'noopener noreferrer', text: A.name }), ' · ', el('a', { href: A.github, target: '_blank', rel: 'noopener noreferrer', text: 'GitHub' }),
       ' · ', el('a', { href: 'about.html', text: 'How it works' })));
   root.append(canvas,
     el('header', { class: 'h-top' }, el('a', { class: 'h-brand', href: 'index.html', text: 'MARKET MANAGER' }),
-      el('nav', { 'aria-label': 'Main' }, el('a', { href: 'brief.html', text: 'Brief' }), el('a', { href: 'desk.html', text: 'Desk' }),
+      el('nav', { 'aria-label': 'Main' }, el('a', { href: 'brief.html', text: 'Brief' }), el('a', { href: 'portfolio.html', text: 'Portfolio' }),
         el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); PW.exploreMenu(e.currentTarget); }, text: 'Explore ▾' }))),
     el('h1', { class: 'sr-only', text: 'Market Manager' }), el('p', { class: 'sr-only', text: TAGLINE }), below);
 
@@ -315,7 +315,7 @@
       ctx.textBaseline = 'top';
       ctx.fillStyle = `rgba(${IVORY}, ${(0.6 * k).toFixed(3)})`;
       const ty = wordBottom + (narrow ? 26 : 36) + 12 * (1 - k);
-      if (narrow) { ctx.fillText('A personal market terminal', W / 2, ty); ctx.fillText('the day as a story, a desk to dig in', W / 2, ty + size * 1.7); }
+      if (narrow) { ctx.fillText('A personal market terminal', W / 2, ty); ctx.fillText('the day as a story, your portfolio at the center', W / 2, ty + size * 1.7); }
       else ctx.fillText(TAGLINE, W / 2, ty);
       ctx.letterSpacing = '0px';
     }
