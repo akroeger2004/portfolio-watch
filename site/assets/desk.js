@@ -122,8 +122,8 @@
     const stale = ms.state !== 'closed' && S.asof < today;
     asof.className = 'dk-asof' + (ms.state === 'open' || stale ? ' warn' : '');
     asof.textContent = S.intraday ? `PRICES ${fmt.date(S.asof).toUpperCase()} ${builtET} ET` : `PRICES AS OF ${fmt.date(S.asof).toUpperCase()} CLOSE`;
-    asof.title = S.intraday ? 'From the midday refresh; the closing prices arrive after 4 p.m. New York time.'
-      : ms.state === 'open' ? 'The market is trading now. Everything on the Desk is from the last close (a midday refresh runs around noon); turn on LIVE in the tape for moving prices.' : 'Rebuilt every weekday after the close.';
+    asof.title = S.intraday ? 'From the hourly intraday update; the closing prices arrive after 4 p.m. New York time.'
+      : ms.state === 'open' ? 'The market is trading now. Prices on the Desk refresh about every hour while the market is open; turn on LIVE in the tape for moving prices.' : 'Rebuilt every weekday after the close.';
   };
   tick();
   setInterval(tick, 1000);
@@ -162,7 +162,7 @@
     const btn = el('button', { type: 'button', class: 'tape-live' + (live ? ' on' : ''), onclick: toggleLive,
       title: live ? 'Back to the last close' : 'Live prices from TradingView (market symbols only; nothing about your holdings is sent)', text: live ? '● LIVE' : '○ LIVE' });
     const body = el('div', { class: 'tape-body' }, live ? tvTape() : el('div', { class: 'tape-run' }, tapeItems(), tapeItems()));
-    tape.replaceChildren(btn, el('span', { class: 'tape-tag', text: live ? 'TRADINGVIEW' : S.intraday ? 'MIDDAY' : 'LAST CLOSE' }), body);
+    tape.replaceChildren(btn, el('span', { class: 'tape-tag', text: live ? 'TRADINGVIEW' : S.intraday ? 'INTRADAY' : 'LAST CLOSE' }), body);
     document.body.classList.toggle('tape-live-on', live);
   }
   function toggleLive() { localStorage.setItem('pw.desk.live', isLive() ? '0' : '1'); renderTape(); message(isLive() ? 'Live tape on: prices from TradingView.' : 'Tape back to the last close.'); }
@@ -1034,7 +1034,7 @@
         back ? el('button', { type: 'button', class: 'flip', title: 'What this panel shows', 'aria-label': 'What this panel shows', onclick: () => node.classList.toggle('flipped') }, 'i') : null,
         P.link && link.sec ? el('span', { class: 'ltag', text: '● ' + (SHORT[link.sec] || link.sec).toUpperCase() }) : null,
         FULL[o.c] ? el('a', { class: 'pnl-go', href: FULL[o.c], title: 'Open the full page' }, '↗') : null,
-        el('button', { type: 'button', class: 'ask', title: 'Ask Claude about this panel', onclick: () => DK.askWith(`On my Market Manager Desk (data from the ${S.asof} ${S.intraday ? 'midday refresh' : 'close'}), the ${P.t} panel${P.link && link.sec ? ` (linked to ${link.sec})` : ''} shows:\n` +
+        el('button', { type: 'button', class: 'ask', title: 'Ask Claude about this panel', onclick: () => DK.askWith(`On my Market Manager Desk (data from the ${S.asof} ${S.intraday ? 'intraday update' : 'close'}), the ${P.t} panel${P.link && link.sec ? ` (linked to ${link.sec})` : ''} shows:\n` +
           [node.querySelector('.pnl-say'), node.querySelector('.pnl-b')].filter(Boolean).map((x) => x.innerText.trim()).join('\n').slice(0, 2400)) }, '✦'),
         el('button', { type: 'button', title: maxed === o.c ? 'Restore' : 'Expand', onclick: () => vt(() => { maxed = maxed === o.c ? null : o.c; renderTerm(); if (maxed) requestAnimationFrame(() => { const n = term.querySelector('.pnl.max'); if (n) term.scrollTo({ top: n.offsetTop - 70, behavior: 'smooth' }); }); }) }, maxed === o.c ? '⤡' : '⤢'),
         el('button', { type: 'button', title: 'Close (+ ADD PANEL brings it back)', onclick: () => closePanel(o.c) }, '✕')),
@@ -1302,7 +1302,7 @@
   function welcomeCard() {
     return noteCard('WELCOME', 'A personal market terminal.', [
       ['Built by ', el('a', { href: PW.AUTHOR.linkedin || PW.AUTHOR.github, target: '_blank', rel: 'noopener noreferrer', text: PW.AUTHOR.name }),
-        `. Every weekday after the close (and again around noon), a Python pipeline on GitHub Actions gathers prices, fundamentals, calendars, insider trades and headlines for ${fmt.int(S.rows.length)} US stocks and ETFs from free sources.`],
+        `. Every weekday after the close (and about every hour while the market is open), a Python pipeline on GitHub Actions gathers prices, fundamentals, calendars, insider trades and headlines for ${fmt.int(S.rows.length)} US stocks and ETFs from free sources.`],
       'This page tells the day as a story; the terminal lets you dig into anything. Holdings you add stay in your browser.'],
     [el('button', { type: 'button', class: 'ch-cta', onclick: (e) => { e.currentTarget.closest('.dk-note').remove(); startPlay(); }, text: '▶ PLAY THE STORY' }),
       el('button', { type: 'button', class: 'ch-cta ghost', onclick: (e) => { e.currentTarget.closest('.dk-note').remove(); setMode('term'); }, text: 'OPEN THE TERMINAL' }),

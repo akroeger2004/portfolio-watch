@@ -88,7 +88,7 @@ window.DESK_OVERVIEW = function (DK) {
     const sectorCells = el('div', { class: 'ov-cells' }, spx ? el('div', { class: 'ov-cell ref ' + cls(c), title: 'The index, for reference' }, el('span', { text: 'S&P 500' }), el('b', { text: fmt.signedPct(c) })) : null, secs.map((x) => el('a', { class: 'ov-cell ' + cls(x.chg), href: '#', onclick: (e) => { e.preventDefault(); DK.setLink && DK.setLink(x.name); }, title: `${x.name}: ${fmt.signedPct(x.chg)} today` },
       el('span', { text: (DK.SHORT && DK.SHORT[x.name]) || x.name }), el('b', { text: fmt.signedPct(x.chg) }), el('i', { style: { width: Math.min(100, Math.abs(x.chg) * 40) + '%' } }))));
     return el('div', { class: 'ov-grid ov-market' },
-      el('div', { class: 'ov-a' }, head(`${fmt.date(S.asof, { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase()} · ${S.intraday ? 'MIDDAY' : 'CLOSE'}`, title, deck),
+      el('div', { class: 'ov-a' }, head(`${fmt.date(S.asof, { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase()} · ${S.intraday ? 'INTRADAY' : 'CLOSE'}`, title, deck),
         el('div', { class: 'ov-stats' }, quote('S&P 500', '^GSPC'), quote('Nasdaq', '^IXIC'), quote('Dow', '^DJI', 0), quote('Russell 2000', '^RUT'), quote('VIX', '^VIX'), quote('10Y yield', '^TNX'),
           fg ? stat('Fear & Greed', String(Math.round(fg.score)), fg.rating, fg.score < 45 ? 'neg' : fg.score > 55 ? 'pos' : 'zer') : null)),
       el('div', { class: 'ov-b' }, el('div', { class: 'ov-sh' }, el('span', { text: 'S&P 500 · SIX MONTHS' }), el('em', { text: cs.length > k0 && isNum(cs[k0]) ? `${fmt.signedPct((cs[cs.length - 1] / cs[k0] - 1) * 100, 1)} over the stretch` : '' })),
@@ -123,7 +123,7 @@ window.DESK_OVERVIEW = function (DK) {
     const sectors = lt && lt.sectors ? lt.sectors.slice(0, 9).map((x) => ({ label: (DK.SHORT && DK.SHORT[x.name]) || x.name, w: x.value, sub: fmt.pct(x.pct, 0), tip: `${fmt.pct(x.pct, 1)}${isNum(x.sp500) ? ` · S&P 500 ${fmt.pct(x.sp500, 1)}` : ''}` })) : null;
     return el('div', { class: 'ov-grid ov-port' },
       el('div', { class: 'ov-a' },
-        el('div', { class: 'ov-eye', text: isSample ? 'SAMPLE PORTFOLIO · MADE-UP HOLDINGS, LIVE PRICES' : `YOUR PORTFOLIO · ${fmt.date(S.asof, { month: 'short', day: 'numeric' }).toUpperCase()} ${S.intraday ? 'MIDDAY' : 'CLOSE'}` }),
+        el('div', { class: 'ov-eye', text: isSample ? 'SAMPLE PORTFOLIO · MADE-UP HOLDINGS, LIVE PRICES' : `YOUR PORTFOLIO · ${fmt.date(S.asof, { month: 'short', day: 'numeric' }).toUpperCase()} ${S.intraday ? 'INTRADAY' : 'CLOSE'}` }),
         el('div', { class: 'ov-total' }, el('b', { text: fmt.money(v.total, 2) }), el('span', { class: cls(v.day), text: `${fmt.signedMoney(v.day, 0)} · ${fmt.signedPct(v.dayPct)}` })),
         el('p', { class: 'ov-deck' }, deck), stats),
       el('div', { class: 'ov-b' }, el('div', { class: 'ov-sh' }, el('span', { text: hist && hist.from ? 'YOUR VALUE vs THE S&P 500 · SINCE YOU STARTED' : 'YOUR VALUE vs THE S&P 500 · PAST YEAR' }), el('em', { text: 'S&P 500 scaled to the same start' })),

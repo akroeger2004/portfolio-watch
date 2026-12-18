@@ -44,7 +44,7 @@
       item('02', 'Desk', 'A terminal for digging in', '24 panels · NVDA EARN · AAPL VS MSFT', 'desk.html'),
       item('03', 'Explore', 'Every chart and table', 'Market · Map · Screener · Calendar · Portfolio', null, () => { explore.hidden = !explore.hidden; })),
     explore,
-    el('footer', { class: 'h-foot' }, asof ? `Data as of the ${fmt.date(asof)} ${st && st.intraday ? 'midday refresh' : 'close'} · ` : '', 'Built by ',
+    el('footer', { class: 'h-foot' }, asof ? `Data as of the ${fmt.date(asof)} ${st && st.intraday ? 'intraday update' : 'close'} · ` : '', 'Built by ',
       el('a', { href: A.linkedin || A.github, target: '_blank', rel: 'noopener noreferrer', text: A.name }), ' · ', el('a', { href: A.github, target: '_blank', rel: 'noopener noreferrer', text: 'GitHub' }),
       ' · ', el('a', { href: 'about.html', text: 'How it works' })));
   root.append(canvas,

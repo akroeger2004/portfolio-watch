@@ -99,10 +99,11 @@ APIs, so the pipeline treats a failed source as normal: it keeps the previous da
 ## How it runs
 
 `.github/workflows/nightly.yml` runs on weekdays after the close, with a backup run later in the
-evening that only works if the first did not finish (GitHub sometimes drops scheduled runs). A
-midday run around noon New York time (`--midday`) refreshes prices and headlines while the market
-is open; it skips fundamentals, the daily snapshot and the report, and the site labels its prices as
-midday rather than closing prices. Every run also fixes bad prints: a one-day spike that fully
+evening that only works if the first did not finish (GitHub sometimes drops scheduled runs). An
+hourly run while the market is open (`--midday`, 9:30 a.m. to 4 p.m. New York time) refreshes prices
+and headlines; it skips fundamentals, the daily snapshot and the report, and the site labels its
+prices with the time of the update rather than as closing prices. Hourly runs have their own queue and
+skip themselves outside market hours, so a late start can never overwrite the after-close build. Every run also fixes bad prints: a one-day spike that fully
 reverses the next day is replaced by the average of its neighbours.
 
 1. Loads `state/` from the `state` branch: fundamentals, calendars, insider trades, change logs and

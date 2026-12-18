@@ -28,7 +28,7 @@ PW.boot('about.html', async (main) => {
         'A screener, heat maps, calendars, insider trades and comparisons, all on a static site with $0 hosting.',
       ].map((x) => el('li', { text: x }))))),
     sec('Decisions and trade-offs', dl([
-      ['No server, no database', 'A scheduled GitHub Actions job writes JSON files and GitHub Pages serves them. Nothing to run, patch or pay for; the only lasting state is a git branch.', 'prices are from the close, plus a midday refresh, not live ticks.'],
+      ['No server, no database', 'A scheduled GitHub Actions job writes JSON files and GitHub Pages serves them. Nothing to run, patch or pay for; the only lasting state is a git branch.', 'prices are from the close, refreshed about every hour while the market is open, not live ticks.'],
       ['Holdings never leave the browser', 'The portfolio, transactions and targets live in localStorage, and every portfolio calculation runs in the page. The pipeline only ever sees public market data.', 'no sync between devices, so there are backup and restore files instead.'],
       ['Free sources, built to fail softly', 'Each source has retries, a time budget and a fallback (Google News to Yahoo Finance, for example). Spikes are cleaned, and stale data is labelled rather than hidden.', 'more code paths to test, which the 35 pipeline tests and the browser smoke test cover.'],
       ['Two return measures, on purpose', 'Time-weighted return judges the investments and can be compared with the S&P 500; money-weighted return (IRR) is what your own deposits earned. They answer different questions, so both are shown.', 'transactions must be entered or imported for exact results; without them the page starts from cost basis and says so.'],
@@ -68,7 +68,7 @@ PW.boot('about.html', async (main) => {
     el('section', { class: 'card' },
       el('div', { class: 'flow' },
         node('Sources', '15 free feeds', 'Nasdaq, Yahoo Finance, CNN, FRED, BLS, the Federal Reserve, State Street and news feeds. No logins or API keys.'), arrow(),
-        node('GitHub Actions', 'Scheduled Python build', 'Runs after every close, again around noon, and as a backup in the evening. Fetches, checks for bad prints, computes 70+ fields per symbol and gathers headlines in about 11 minutes.'), arrow(),
+        node('GitHub Actions', 'Scheduled Python build', 'Runs after every close, about every hour while the market is open, and as a backup in the evening. Fetches, checks for bad prints, computes 70+ fields per symbol and gathers headlines in about 11 minutes.'), arrow(),
         node('State branch', 'Daily history', 'Fundamentals, calendars, insider trades, change logs and one snapshot per day, kept as a single replaced commit.'), arrow(),
         node('GitHub Pages', 'Static site', 'JSON data files and per-symbol histories, served from a CDN. A market report is also posted as a GitHub issue.'), arrow(),
         node('Your browser', 'The Desk and private analytics', 'The Brief tells the day as a story; the Desk has three tabs and 27 panels. Holdings live in localStorage; look-through, risk, event studies and the calculators run on your device.')),

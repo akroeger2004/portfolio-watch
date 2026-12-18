@@ -4,14 +4,14 @@ on:
   schedule:
     - cron: "45 21 * * 1-5"   # weekdays 4:45 p.m. New York time in winter (5:45 p.m. in summer), after the close
     - cron: "30 23 * * 1-5"   # backup: GitHub sometimes drops a scheduled run; this one only works if the first did not finish
-    - cron: "0 17 * * 1-5"    # midday refresh: noon New York time in winter (1 p.m. in summer), prices and headlines only
+    - cron: "35 13-20 * * 1-5"  # hourly while the market is open: prices and headlines only (runs outside 9:30 a.m.-4:05 p.m. New York time skip themselves)
   workflow_dispatch:
     inputs:
       fund_budget:
         description: "How many symbols get fresh fundamentals this run"
         default: "2000"
       midday:
-        description: "A refresh during the trading day (prices and headlines only; no snapshot, no report)"
+        description: "An intraday refresh (prices and headlines only; no snapshot, no report)"
         default: "false"
       deploy:
         description: "Publish the site to GitHub Pages"
@@ -27,7 +27,8 @@ permissions:
   issues: write
 
 concurrency:
-  group: nightly
+  # hourly runs get their own queue, so a late one can never cancel the after-close build waiting in line
+  group: ${{ github.event.schedule == '35 13-20 * * 1-5' && 'intraday' || 'nightly' }}
   cancel-in-progress: false
 
 jobs:
@@ -58,14 +59,23 @@ jobs:
             echo "Today's build already finished; nothing to do."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
+          # hourly runs only while the market is open (GitHub often starts scheduled runs late, and a late
+          # intraday run must not overwrite the after-close build)
+          if [ "${{ github.event.schedule }}" = "35 13-20 * * 1-5" ]; then
+            hm=$(TZ=America/New_York date +%H%M)
+            if [ "$hm" -lt 0930 ] || [ "$hm" -gt 1605 ] || [ "$(cat state/last_success 2>/dev/null)" = "$today" ]; then
+              echo "Outside market hours ($hm New York time) or today's close is already built; nothing to do."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - name: Fetch market data, build the site's data files, write the daily report
         if: steps.check.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python -m pw.build --minutes 45 --fund-budget "${{ inputs.fund_budget || '2000' }}" \
-            ${{ (github.event.schedule == '0 17 * * 1-5' || inputs.midday == 'true') && '--midday' || '' }} \
-            ${{ (github.event.schedule != '0 17 * * 1-5' && inputs.midday != 'true' && (github.event_name == 'schedule' || inputs.issue != 'false')) && '--issue' || '' }}
+            ${{ (github.event.schedule == '35 13-20 * * 1-5' || inputs.midday == 'true') && '--midday' || '' }} \
+            ${{ (github.event.schedule != '35 13-20 * * 1-5' && inputs.midday != 'true' && (github.event_name == 'schedule' || inputs.issue != 'false')) && '--issue' || '' }}
       - name: Save state (one commit, replaced every run, so history does not pile up)
         if: steps.check.outputs.skip != 'true'
         env:

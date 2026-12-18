@@ -306,7 +306,7 @@ const PW = (() => {
       const stale = (Date.now() - built.getTime()) / 36e5 > 30;
       const ok = (st.sources || []).filter((x) => x.ok).length;
       status.replaceChildren(el('h4', { text: 'Data' }),
-        el('p', null, st.intraday ? `Prices from the midday refresh on ${fmt.dateLong(st.asof)}, ${built.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} New York time; closing prices arrive after 4 p.m.`
+        el('p', null, st.intraday ? `Prices from the intraday update on ${fmt.dateLong(st.asof)}, ${built.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} New York time. They refresh about every hour while the market is open; closing prices arrive after 4 p.m.`
           : `Prices as of the ${fmt.dateLong(st.asof)} close. Updated ${built.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`),
         el('p', null, `${fmt.int(st.items)} symbols · ${ok} of ${(st.sources || []).length} sources working` + (st.days_with_success ? ` · ${st.days_with_success} day${st.days_with_success === 1 ? '' : 's'} of history` : '')),
         ...(stale ? [el('p', null, el('span', { class: 'pill warn', text: 'Data is more than a day old' }))] : []));
@@ -314,7 +314,7 @@ const PW = (() => {
     return foot;
   }
 
-  /* The data is rebuilt once each weekday after the close. A tab left open checks every 10 minutes,
+  /* The data is rebuilt after each weekday's close and about hourly while the market is open. A tab left open checks every 10 minutes,
      and whenever you come back to it, and offers to reload once a newer build is published. */
   function watchForNewData(loadedBuilt) {
     const check = async () => {
@@ -325,7 +325,7 @@ const PW = (() => {
         const s = await r.json();
         if (s.built && s.built > loadedBuilt) {
           document.body.append(el('div', { class: 'update-bar', role: 'status' },
-            s.intraday ? 'New midday prices are ready.' : `New data from the ${fmt.dateLong(s.asof)} close is ready.`,
+            s.intraday ? 'Newer prices are ready.' : `New data from the ${fmt.dateLong(s.asof)} close is ready.`,
             el('button', { class: 'btn small primary', type: 'button', onclick: () => location.reload() }, 'Refresh')));
         }
       } catch (e) { /* offline: try again later */ }
