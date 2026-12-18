@@ -978,3 +978,10 @@ body.desk { --dim: #A7A194; --faint: #968F83; }
 .ov-s, .mc-why, .ec-n, .fg-p span, .cl-sub, .dw-row, .wf-row, .an-row2, .q-row, .er-chip, .tl-d b { font-size: max(11.5px, 1em); }
 .pnl.max table.data td { padding: 7px 10px; }
 .skel i { background: linear-gradient(90deg, #121823 0%, #1a2130 40%, #121823 80%); background-size: 200% 100%; }
+
+/* the Portfolio tab beside BRIEF and DESK (a link to its own page) */
+.dk-mode .dk-tab { position: relative; z-index: 1; color: var(--dim); font: 600 12px var(--mono); letter-spacing: .12em; padding: 6px 16px; border-radius: 2px; text-decoration: none; transition: color .3s; }
+.dk-mode .dk-tab:hover { color: var(--ink, #EDE6D6); text-decoration: none; }
+.dk-mode .dk-tab.on { color: #0B0F17; }
+@media (max-width: 560px) { .dk-mode .dk-tab { padding: 6px 10px; } }
+.dk-mode { align-items: stretch; } .dk-mode > button, .dk-mode .dk-tab { display: inline-flex; align-items: center; line-height: 1.2; }

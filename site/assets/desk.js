@@ -89,15 +89,20 @@
     return { state, label, time: `${String(hh).padStart(2, '0')}:${p.minute}:${p.second}`, wd: p.weekday.toUpperCase() };
   }
   const modeBtns = { brief: el('button', { type: 'button', onclick: () => setMode('brief'), text: 'BRIEF' }), term: el('button', { type: 'button', onclick: () => setMode('term'), text: 'DESK' }) };
+  // the third tab is its own page: slide the pill over, then go
+  const pfTab = el('a', { class: 'dk-tab', href: 'portfolio.html', text: 'PORTFOLIO', onclick: (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+    e.preventDefault(); pillBg.style.left = pfTab.offsetLeft + 'px'; pillBg.style.width = pfTab.offsetWidth + 'px'; pfTab.classList.add('on');
+    Object.values(modeBtns).forEach((b) => b.classList.remove('on')); setTimeout(() => { location.href = 'portfolio.html'; }, 260);
+  } });
   const pillBg = el('span', { class: 'pill-bg' });
   const clock = el('span', { class: 'dk-clock' });
   const asof = el('span', { class: 'dk-asof' });
   document.body.append(el('header', { class: 'desk-top' },
     el('a', { class: 'dk-brand', href: 'index.html', title: 'Market Manager home' }, el('span', { text: 'MARKET MANAGER' })),
     clock, asof,
-    el('div', { class: 'dk-mode', role: 'group', 'aria-label': 'View' }, pillBg, modeBtns.brief, modeBtns.term),
+    el('div', { class: 'dk-mode', role: 'group', 'aria-label': 'View' }, pillBg, modeBtns.brief, modeBtns.term, pfTab),
     el('div', { class: 'dk-right' },
-      el('a', { class: 'dk-btn', href: 'portfolio.html', title: 'Your portfolio hub' }, el('span', { class: 'dk-hide-sm', text: 'PORTFOLIO' }), el('span', { class: 'dk-show-sm', text: '◍' })),
       el('button', { class: 'dk-btn', type: 'button', 'aria-haspopup': 'true', title: 'The detailed pages', onclick: (e) => { e.stopPropagation(); PW.exploreMenu(e.currentTarget); } }, el('span', { class: 'dk-hide-sm', text: 'EXPLORE ▾' }), el('span', { class: 'dk-show-sm', text: '☰' })),
       el('button', { class: 'dk-btn claude', type: 'button', onclick: () => PW.ask(), title: 'Copy this view and open Claude' }, el('span', { class: 'dk-hide-sm', text: 'ASK CLAUDE' }), el('span', { class: 'dk-show-sm', text: '✦' })))));
   let pagesMenu = null;

@@ -158,10 +158,10 @@ const PW = (() => {
     ['index.html', 'Home'], ['brief.html', 'Brief'], ['portfolio.html', 'Portfolio'], ['desk.html', 'Desk'], ['market.html', 'Market'], ['map.html', 'Map'],
     ['screener.html', 'Screener'], ['compare.html', 'Compare'], ['calendar.html', 'Calendar'], ['insiders.html', 'Insiders'], ['about.html', 'About'],
   ];
-  // the path through the site: Home, then the Brief (the day), then the Portfolio hub (your money), then every market tool under Explore
-  const MAIN = [['index.html', 'Home'], ['brief.html', 'Brief'], ['portfolio.html', 'Portfolio']];
+  // the path through the site: Home, then three tabs (the Brief tells the day, the Desk digs in, the Portfolio hub is your money), then every market tool under Explore
+  const MAIN = [['index.html', 'Home'], ['brief.html', 'Brief'], ['desk.html', 'Desk'], ['portfolio.html', 'Portfolio']];
   const EXPLORE = [
-    ['Markets', [['desk.html', 'Market desk', 'The terminal: panels and a command line'], ['market.html', 'Market', 'Fear & Greed, breadth, rates, the economy'], ['map.html', 'Map', 'Heatmaps and the 60-day replay']]],
+    ['Markets', [['market.html', 'Market', 'Fear & Greed, breadth, rates, the economy'], ['map.html', 'Map', 'Heatmaps and the 60-day replay']]],
     ['Research', [['screener.html', 'Screener', '8,800 stocks and ETFs, 60+ filters'], ['compare.html', 'Compare', 'Up to eight side by side']]],
     ['Events', [['calendar.html', 'Calendar', 'Earnings, economy, dividends, IPOs'], ['insiders.html', 'Insiders', 'Executives’ buys and sales']]],
     ['Project', [['about.html', 'About', 'How it is built, and who built it']]],

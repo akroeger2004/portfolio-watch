@@ -41,15 +41,16 @@
   const below = el('div', { class: 'h-below' },
     el('nav', { class: 'h-index', 'aria-label': 'Start here' },
       item('01', 'Brief', 'The day, in two minutes', spx ? `${verb}${lead ? `; ${lead.name.toLowerCase()} led` : ''} · ${fmt.signedPct(spx.chg)}` : 'Eleven short chapters', 'brief.html'),
-      item('02', 'Portfolio', 'Your holdings, live', (() => { const pf = PF.load(); return pf && pf.positions && pf.positions.length ? `${pf.positions.length} holdings · look-through · what if` : 'Try the sample, or add yours'; })(), 'portfolio.html'),
-      item('03', 'Explore', 'Every chart and table', 'Market desk · Map · Screener · Calendar', null, () => { explore.hidden = !explore.hidden; })),
+      item('02', 'Desk', 'A terminal for digging in', 'Panels · a command line · NVDA EARN', 'desk.html'),
+      item('03', 'Portfolio', 'Your holdings, live', (() => { const pf = PF.load(); return pf && pf.positions && pf.positions.length ? `${pf.positions.length} holdings · look-through · what if` : 'Try the sample, or add yours'; })(), 'portfolio.html'),
+      item('04', 'Explore', 'Every chart and table', 'Market · Map · Screener · Calendar', null, () => { explore.hidden = !explore.hidden; })),
     explore,
     el('footer', { class: 'h-foot' }, asof ? `Data as of the ${fmt.date(asof)} ${st && st.intraday ? 'intraday update' : 'close'} · ` : '', 'Built by ',
       el('a', { href: A.linkedin || A.github, target: '_blank', rel: 'noopener noreferrer', text: A.name }), ' · ', el('a', { href: A.github, target: '_blank', rel: 'noopener noreferrer', text: 'GitHub' }),
       ' · ', el('a', { href: 'about.html', text: 'How it works' })));
   root.append(canvas,
     el('header', { class: 'h-top' }, el('a', { class: 'h-brand', href: 'index.html', text: 'MARKET MANAGER' }),
-      el('nav', { 'aria-label': 'Main' }, el('a', { href: 'brief.html', text: 'Brief' }), el('a', { href: 'portfolio.html', text: 'Portfolio' }),
+      el('nav', { 'aria-label': 'Main' }, el('a', { href: 'brief.html', text: 'Brief' }), el('a', { href: 'desk.html', text: 'Desk' }), el('a', { href: 'portfolio.html', text: 'Portfolio' }),
         el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); PW.exploreMenu(e.currentTarget); }, text: 'Explore ▾' }))),
     el('h1', { class: 'sr-only', text: 'Market Manager' }), el('p', { class: 'sr-only', text: TAGLINE }), below);
 
