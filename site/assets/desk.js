@@ -88,23 +88,16 @@
     else if (mins >= close && mins < 1200) { state = 'after'; label = 'AFTER HOURS'; }
     return { state, label, time: `${String(hh).padStart(2, '0')}:${p.minute}:${p.second}`, wd: p.weekday.toUpperCase() };
   }
-  const modeBtns = { brief: el('button', { type: 'button', onclick: () => setMode('brief'), text: 'BRIEF' }), term: el('button', { type: 'button', onclick: () => setMode('term'), text: 'DESK' }) };
-  // the third tab is its own page: slide the pill over, then go
-  const pfTab = el('a', { class: 'dk-tab', href: 'portfolio.html', text: 'PORTFOLIO', onclick: (e) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
-    e.preventDefault(); pillBg.style.left = pfTab.offsetLeft + 'px'; pillBg.style.width = pfTab.offsetWidth + 'px'; pfTab.classList.add('on');
-    Object.values(modeBtns).forEach((b) => b.classList.remove('on')); setTimeout(() => { location.href = 'portfolio.html'; }, 180);
-  } });
-  const pillBg = el('span', { class: 'pill-bg' });
+  // the same top bar as every other page; Brief and Desk switch views here without a reload
   const clock = el('span', { class: 'dk-clock' });
   const asof = el('span', { class: 'dk-asof' });
-  document.body.append(el('header', { class: 'desk-top' },
-    el('a', { class: 'dk-brand', href: 'index.html', title: 'Market Manager home' }, el('span', { text: 'MARKET MANAGER' })),
-    clock, asof,
-    el('div', { class: 'dk-mode', role: 'group', 'aria-label': 'View' }, pillBg, modeBtns.brief, modeBtns.term, pfTab),
-    el('div', { class: 'dk-right' },
-      el('button', { class: 'dk-btn', type: 'button', 'aria-haspopup': 'true', title: 'The detailed pages', onclick: (e) => { e.stopPropagation(); PW.exploreMenu(e.currentTarget); } }, el('span', { class: 'dk-hide-sm', text: 'EXPLORE ▾' }), el('span', { class: 'dk-show-sm', text: '☰' })),
-      el('button', { class: 'dk-btn claude', type: 'button', onclick: () => PW.ask(), title: 'Copy this view and open Claude' }, el('span', { class: 'dk-hide-sm', text: 'ASK CLAUDE' }), el('span', { class: 'dk-show-sm', text: '✦' })))));
+  const topEl = PW.topbar(document.body.dataset.page === 'term' ? 'desk.html' : 'brief.html', { tape: false, slash: false, extra: el('div', { class: 'dk-status' }, clock, asof) });
+  document.body.append(topEl);
+  const modeBtns = { brief: topEl.querySelector('.nav a[href="brief.html"]'), term: topEl.querySelector('.nav a[href="desk.html"]') };
+  Object.entries(modeBtns).forEach(([m, a]) => a.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+    e.preventDefault(); setMode(m);
+  }));
   let pagesMenu = null;
   function togglePages(anchor) {  // the Desk is the home page, so it links to every other page
     if (pagesMenu) { pagesMenu.remove(); pagesMenu = null; return; }
@@ -1268,13 +1261,8 @@
       term.classList.toggle('off', m !== 'term');
       cmdBar.classList.toggle('off', m !== 'term');
       document.body.classList.toggle('term-on', m === 'term');
-      modeBtns.brief.classList.toggle('on', m === 'brief');
-      modeBtns.term.classList.toggle('on', m === 'term');
-      modeBtns.brief.setAttribute('aria-pressed', String(m === 'brief'));
-      modeBtns.term.setAttribute('aria-pressed', String(m === 'term'));
-      const b2 = modeBtns[m];
-      pillBg.style.left = b2.offsetLeft + 'px';
-      pillBg.style.width = b2.offsetWidth + 'px';
+      Object.entries(modeBtns).forEach(([k, a]) => { a.classList.toggle('on', k === m); if (k === m) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+      topEl.querySelectorAll('.mobile-nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === (m === 'term' ? 'desk.html' : 'brief.html')));
       if (m === 'term' && !term.children.length) { term.classList.add('intro'); renderTerm(); setTimeout(() => term.classList.remove('intro'), 1400); }
       if (m === 'term' && playing) stopPlay();
       if (m === 'brief') DK.close();
@@ -1288,7 +1276,6 @@
   const start = location.hash === '#term' || location.hash === '#brief' ? location.hash.slice(1) : document.body.dataset.page || 'brief';
   setMode(start === 'term' ? 'term' : 'brief');
   addEventListener('hashchange', () => setMode(location.hash === '#term' ? 'term' : 'brief'));
-  requestAnimationFrame(() => { const b2 = modeBtns[mode]; pillBg.style.left = b2.offsetLeft + 'px'; pillBg.style.width = b2.offsetWidth + 'px'; });
 
   PW.claude.page = () => `I am on the Desk (${mode === 'term' ? 'terminal' : 'story'} view, ${PER[per].word}) for the ${S.asof} close. ` +
     `S&P 500 ${fmt.signedPct(PD.idxChg)} ${PER[per].word}; ${PD.up} of ${PD.mem.length} members rose. Best sector: ${PD.secs[0] ? PD.secs[0].k + ' ' + fmt.signedPct(PD.secs[0].avg, 2) : 'n/a'}; ` +

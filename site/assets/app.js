@@ -207,7 +207,8 @@ const PW = (() => {
   }
   const logo = () => el('span', { class: 'brand-mark' }, icon('logo', 18, '#fff', 2.6));
 
-  function frame(active) {
+  // the top bar every page shares: the brand, the main tabs, then search, Ask Claude and settings
+  function topbar(active, opts = {}) {
     // search: type a ticker or company, pick from the list, or press Enter
     const quick = el('input', { class: 'quick', type: 'search', placeholder: 'Search stocks and ETFs', 'aria-label': 'Search for a stock or ETF', spellcheck: 'false', autocomplete: 'off' });
     const sug = el('div', { class: 'suggest', role: 'listbox' });
@@ -240,7 +241,7 @@ const PW = (() => {
       } else if (e.key === 'Escape') { closeSug(); quick.blur(); }
     });
     quick.addEventListener('blur', () => setTimeout(closeSug, 150));
-    document.addEventListener('keydown', (e) => {
+    if (opts.slash !== false) document.addEventListener('keydown', (e) => {
       if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); quick.focus(); }
     });
     const mobile = el('nav', { class: 'mobile-nav', 'aria-label': 'Pages' }, PAGES.map(([href, label]) => el('a', { href, class: href === active ? 'on' : null, text: label })));
@@ -253,13 +254,17 @@ const PW = (() => {
           el('button', { type: 'button', class: 'nav-x' + (EXPLORE.some(([, l]) => l.some(([h]) => h === active)) || !active ? ' on' : ''), 'aria-haspopup': 'true',
             onclick: (e) => { e.stopPropagation(); exploreMenu(e.currentTarget); } },
             'Explore', (() => { const cur = EXPLORE.flatMap(([, l]) => l).find(([h]) => h === active); return cur ? el('span', { class: 'nav-cur', text: ' · ' + cur[1] }) : null; })(), ' ▾')),
+        opts.extra || null,
         el('div', { class: 'top-actions' },
           el('div', { class: 'search' }, quick, el('span', { class: 'kbd', text: '/' }), sug),
           el('button', { class: 'claude-btn', type: 'button', title: 'Copy your portfolio and this page, then open Claude', onclick: askClaude }, icon('claude', 16, '#fff'), el('span', { text: 'Ask Claude' })),
           el('button', { class: 'icon-btn menu-btn', type: 'button', title: 'Menu', 'aria-label': 'Menu', onclick: () => mobile.classList.toggle('open') }, icon('menu', 18)),
           el('button', { class: 'icon-btn', type: 'button', title: 'Settings', 'aria-label': 'Settings', onclick: openSettings }, icon('gear', 17)))),
-      mobile, tape());
-    document.body.prepend(header);
+      mobile, opts.tape === false ? null : tape());
+    return header;
+  }
+  function frame(active) {
+    document.body.prepend(topbar(active));
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
     document.body.append(footer());
   }
@@ -883,7 +888,7 @@ const PW = (() => {
   }
 
   return {
-    watch, star, picker, findings, columns, ask: askClaude, icon, logo, PAGES, EXPLORE, exploreMenu, openSettings, AUTHOR,
+    watch, star, picker, findings, columns, ask: askClaude, icon, logo, PAGES, EXPLORE, exploreMenu, topbar, openSettings, AUTHOR,
     onFrame: (fn) => frameHooks.push(fn), onRender: (fn) => renderHooks.push(fn),
     el, svg, append, fmt, cls, signed, isNum, todayISO, addDays, daysBetween, countUp, skel, pageOverview, histogram, signedBars,
     json, optional, screener, dates, hist, hists, settings, saveSettings, isDark, css,

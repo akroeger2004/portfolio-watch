@@ -49,9 +49,7 @@
       el('a', { href: A.linkedin || A.github, target: '_blank', rel: 'noopener noreferrer', text: A.name }), ' · ', el('a', { href: A.github, target: '_blank', rel: 'noopener noreferrer', text: 'GitHub' }),
       ' · ', el('a', { href: 'about.html', text: 'How it works' })));
   root.append(canvas,
-    el('header', { class: 'h-top' }, el('a', { class: 'h-brand', href: 'index.html', text: 'MARKET MANAGER' }),
-      el('nav', { 'aria-label': 'Main' }, el('a', { href: 'brief.html', text: 'Brief' }), el('a', { href: 'desk.html', text: 'Desk' }), el('a', { href: 'portfolio.html', text: 'Portfolio' }),
-        el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); PW.exploreMenu(e.currentTarget); }, text: 'Explore ▾' }))),
+    PW.topbar('index.html', { tape: false }),
     el('h1', { class: 'sr-only', text: 'Market Manager' }), el('p', { class: 'sr-only', text: TAGLINE }), below);
 
   // ---------- stage geometry and the glyph targets ----------

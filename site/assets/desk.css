@@ -985,3 +985,17 @@ body.desk { --dim: #A7A194; --faint: #968F83; }
 .dk-mode .dk-tab.on { color: var(--txt); box-shadow: inset 0 -1px 0 var(--txt); }
 .dk-mode button.off-now { color: var(--dim); box-shadow: none; }
 .dk-mode { align-items: stretch; } .dk-mode > button, .dk-mode .dk-tab { display: inline-flex; align-items: center; line-height: 1.2; }
+
+/* ===== the shared top bar (same as Portfolio and Explore), fixed above the Brief and the Desk ===== */
+body.desk { --bar-h: 58px; --top: calc(var(--bar-h) + var(--tape-h)); }
+body.desk .topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 40; }
+.dk-tape { top: var(--bar-h); }
+.desk .topbar .brand, .desk .topbar .brand:hover { color: var(--ink); }
+.desk .topbar .nav a, .desk .topbar .nav .nav-x { color: var(--ink-2); }
+.desk .topbar .nav a:hover, .desk .topbar .nav a.on, .desk .topbar .nav .nav-x:hover, .desk .topbar .nav .nav-x.on { color: var(--ink); }
+.desk .topbar .mobile-nav a { color: var(--ink-2); }
+.desk .topbar .mobile-nav a.on { color: var(--ink); }
+.dk-status { display: flex; align-items: center; gap: 14px; white-space: nowrap; font-family: var(--mono); font-size: 11px; letter-spacing: .1em; }
+@media (max-width: 1440px) and (min-width: 1121px) { .dk-asof { display: none; } }
+@media (max-width: 1260px) and (min-width: 1121px) { .dk-status { display: none; } }
+@media (max-width: 700px) { .dk-status { display: none; } }
