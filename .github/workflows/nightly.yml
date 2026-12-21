@@ -6,6 +6,8 @@ on:
     - cron: "30 23 * * 1-5"   # backup: GitHub sometimes drops a scheduled run; this one only works if the first did not finish
     - cron: "35 11-23 * * 1-5"  # hourly, pre-market to after hours: prices and headlines only (runs outside 7 a.m.-8:05 p.m. New York time skip themselves)
     - cron: "35 0 * * 2-6"      # the evening after-hours run (UTC is already the next day)
+    - cron: "5 20-23 * * 1-5"   # extra after-hours runs on the half hour: GitHub drops or delays many scheduled runs in the evening
+    - cron: "5 0,1 * * 2-6"
   workflow_dispatch:
     inputs:
       fund_budget:
@@ -22,6 +24,7 @@ on:
         default: "true"
 
 permissions:
+  actions: read
   contents: write
   pages: write
   id-token: write
@@ -29,7 +32,8 @@ permissions:
 
 concurrency:
   # hourly runs get their own queue, so a late one can never cancel the after-close build waiting in line
-  group: ${{ contains(fromJSON('["35 11-23 * * 1-5","35 0 * * 2-6"]'), github.event.schedule) && 'intraday' || 'nightly' }}
+  # (a newer hourly run replaces one still waiting, which is fine: it has fresher prices)
+  group: ${{ (github.event_name == 'schedule' && !contains(fromJSON('["45 21 * * 1-5","30 23 * * 1-5"]'), github.event.schedule)) && 'intraday' || 'nightly' }}
   cancel-in-progress: false
 
 jobs:
@@ -38,6 +42,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       skip: ${{ steps.check.outputs.skip }}
+      stale: ${{ steps.guard.outputs.stale }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -54,19 +59,29 @@ jobs:
           ls state | head -20
       - name: Skip the backup run when today's build already finished
         id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           today=$(TZ=America/New_York date +%F)
           if [ "${{ github.event.schedule }}" = "30 23 * * 1-5" ] && [ "$(cat state/last_success 2>/dev/null)" = "$today" ]; then
             echo "Today's build already finished; nothing to do."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-          # hourly runs: 7 a.m. to 8:05 p.m. New York time. GitHub often starts scheduled runs late, so after 4:05 p.m.
-          # they wait for the after-close build to finish (last_success) and never overwrite it.
-          if [ "${{ contains(fromJSON('["35 11-23 * * 1-5","35 0 * * 2-6"]'), github.event.schedule) }}" = "true" ]; then
+          # hourly runs: 7 a.m. to 8:05 p.m. New York time. GitHub often starts scheduled runs late, so a run that starts
+          # after 8:05 p.m. still goes once if the live site has nothing from after 8 p.m. (the final after-hours prices).
+          # They no longer wait for the after-close build; they step aside only while it is running.
+          if [ "${{ (github.event_name == 'schedule' && !contains(fromJSON('["45 21 * * 1-5","30 23 * * 1-5"]'), github.event.schedule)) }}" = "true" ]; then
             hm=$((10#$(TZ=America/New_York date +%H%M)))
-            done_today=$([ "$(cat state/last_success 2>/dev/null)" = "$today" ] && echo yes || echo no)
-            if [ "$hm" -lt 700 ] || [ "$hm" -gt 2005 ] || { [ "$hm" -gt 1605 ] && [ "$done_today" = no ]; }; then
-              echo "Hourly run skipped at $hm New York time (after-close build done today: $done_today)."
+            live=$(curl -fsS --max-time 20 "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/status.json?t=$(date +%s)" | python -c "import json,sys; print(json.load(sys.stdin).get('built') or '')" 2>/dev/null || true)
+            live_et=$([ -n "$live" ] && TZ=America/New_York date -d "$live" +%F%H%M || echo "")
+            busy=$(gh run list --workflow nightly.yml --status in_progress --json databaseId -q "[.[] | select(.databaseId != ${GITHUB_RUN_ID})] | length" 2>/dev/null || echo 0)
+            why=""
+            if [ "$hm" -lt 700 ]; then why="before 7 a.m."
+            elif [ "$hm" -gt 2005 ] && [[ "$live_et" > "${today}2000" || "$live_et" == "${today}2000" ]]; then why="after 8:05 p.m., and the site already has the final after-hours prices"
+            elif [ "$busy" != "0" ]; then why="the after-close build is running and will publish fresh prices"
+            fi
+            if [ -n "$why" ]; then
+              echo "Hourly run skipped at $hm New York time: $why."
               echo "skip=true" >> "$GITHUB_OUTPUT"
             fi
           fi
@@ -76,11 +91,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python -m pw.build --minutes 45 --fund-budget "${{ inputs.fund_budget || '2000' }}" \
-            ${{ (contains(fromJSON('["35 11-23 * * 1-5","35 0 * * 2-6"]'), github.event.schedule) || inputs.midday == 'true') && '--midday' || '' }} \
-            ${{ (!contains(fromJSON('["35 11-23 * * 1-5","35 0 * * 2-6"]'), github.event.schedule) && inputs.midday != 'true' && (github.event_name == 'schedule' || inputs.issue != 'false')) && '--issue' || '' }}
+            ${{ ((github.event_name == 'schedule' && !contains(fromJSON('["45 21 * * 1-5","30 23 * * 1-5"]'), github.event.schedule)) || inputs.midday == 'true') && '--midday' || '' }} \
+            ${{ (!(github.event_name == 'schedule' && !contains(fromJSON('["45 21 * * 1-5","30 23 * * 1-5"]'), github.event.schedule)) && inputs.midday != 'true' && (github.event_name == 'schedule' || inputs.issue != 'false')) && '--issue' || '' }}
       - name: Save state (one commit, replaced every run, so history does not pile up)
         # hourly runs change nothing the next build needs, and skipping this keeps them from racing the nightly push
-        if: steps.check.outputs.skip != 'true' && !contains(fromJSON('["35 11-23 * * 1-5","35 0 * * 2-6"]'), github.event.schedule)
+        if: steps.check.outputs.skip != 'true' && !(github.event_name == 'schedule' && !contains(fromJSON('["45 21 * * 1-5","30 23 * * 1-5"]'), github.event.schedule))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -89,14 +104,22 @@ jobs:
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "State after the $(date -u +%F) run"
           git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" state:state
+      - name: An hourly run never replaces a newer build that is already live
+        id: guard
+        if: steps.check.outputs.skip != 'true' && (github.event_name == 'schedule' && !contains(fromJSON('["45 21 * * 1-5","30 23 * * 1-5"]'), github.event.schedule))
+        run: |
+          ours=$(python -c "import json; print(json.load(open('site/data/status.json')).get('built') or '')")
+          live=$(curl -fsS --max-time 20 "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/status.json?t=$(date +%s)" | python -c "import json,sys; print(json.load(sys.stdin).get('built') or '')" 2>/dev/null || true)
+          echo "this build: $ours, live: $live"
+          if [ -n "$live" ] && [[ "$live" > "$ours" ]]; then echo "A newer build is live; not publishing this one."; echo "stale=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/upload-pages-artifact@v3
-        if: steps.check.outputs.skip != 'true' && vars.PAGES_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.deploy != 'false')
+        if: steps.check.outputs.skip != 'true' && steps.guard.outputs.stale != 'true' && vars.PAGES_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.deploy != 'false')
         with:
           path: site
 
   deploy:
     needs: build
-    if: needs.build.outputs.skip != 'true' && vars.PAGES_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.deploy != 'false')
+    if: needs.build.outputs.skip != 'true' && needs.build.outputs.stale != 'true' && vars.PAGES_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.deploy != 'false')
     runs-on: ubuntu-latest
     environment:
       name: github-pages

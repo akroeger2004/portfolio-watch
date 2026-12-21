@@ -105,8 +105,11 @@ runs from 7:30 a.m. to 7:30 p.m. New York time (`--midday`) refresh prices and h
 pre-market and after-hours trades (columns `xp`, `xc`, `xs`, and `session` in `screener.json`); they
 skip fundamentals, the daily snapshot and the report. During the session the site labels prices with
 the time of the update; after the close it keeps the closing prices and shows the after-hours move
-beside them. Hourly runs have their own queue, never save state, and after 4:05 p.m. wait until the
-after-close build has finished, so a late start can never overwrite it. Every run also fixes bad prints: a one-day spike that fully
+beside them. After the close there are extra runs on the half hour, since GitHub drops or delays many
+evening runs; one that starts after 8:05 p.m. still goes once if the live site has nothing from after
+8 p.m., so the final after-hours prices are always captured. Hourly runs have their own queue, never
+save state, step aside while the after-close build is running, and never publish over a newer build
+that is already live. Every run also fixes bad prints: a one-day spike that fully
 reverses the next day is replaced by the average of its neighbours.
 
 1. Loads `state/` from the `state` branch: fundamentals, calendars, insider trades, change logs and
